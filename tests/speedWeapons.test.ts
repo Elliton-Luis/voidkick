@@ -43,7 +43,7 @@ function createWeapons(mode: GameMode, loadout: WeaponId[] = ['revolver', 'pisto
   return weapons;
 }
 
-// Passa do intervalo entre tiros (0,55 s) e do bloqueio de recarga (0,14 s).
+// Passa o saque, o intervalo entre tiros das armas usadas e do bloqueio de recarga (0,14 s).
 function waitAfterShot(weapons: WeaponSystem) {
   for (let i = 0; i < 20; i++) weapons.update(0.05, player, camera, [], audio, [], () => {});
 }
@@ -51,6 +51,7 @@ function waitAfterShot(weapons: WeaponSystem) {
 function fireWeapon(weapons: WeaponSystem, id: WeaponId) {
   weapons.switchLoadoutSlot(weapons.usableWeapons.indexOf(id));
   expect(weapons.currentWeapon).toBe(id);
+  waitAfterShot(weapons); // saque da troca
   expect(weapons.fireOnce(player, camera, [], audio).fired).toBe(true);
   waitAfterShot(weapons);
 }

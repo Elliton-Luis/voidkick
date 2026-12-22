@@ -564,6 +564,10 @@ body.light-mode #void-flash {
   height: 9px;
 }
 
+#ammo-pips.cooling {
+  opacity: 0.45;
+}
+
 .ammo-pip {
   flex: 1;
   border-radius: 2px;

@@ -224,8 +224,9 @@ function createPair(pair: WeaponId[]) {
   return weapons;
 }
 
-// Passa do intervalo entre tiros (0,55 s) e do bloqueio de recarga (0,14 s).
+// Espera o saque, atira e passa o bloqueio de recarga (0,14 s).
 function fireHeld(weapons: WeaponSystem) {
+  for (let i = 0; i < 2; i++) weapons.update(0.05, player, camera, [], audio, [], () => {});
   expect(weapons.fireOnce(player, camera, [], audio).fired).toBe(true);
   for (let i = 0; i < 20; i++) weapons.update(0.05, player, camera, [], audio, [], () => {});
 }

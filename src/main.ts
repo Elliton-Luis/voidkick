@@ -161,6 +161,7 @@ class VoidkickGame {
   private elWeaponTabs = document.getElementById('weapon-tabs')!;
   private elAmmoPips = document.getElementById('ammo-pips')!;
   private elAmmoText = document.getElementById('ammo-text')!;
+  private isCooldownShown = false;
   private elSurfaceInd = document.getElementById('surface-indicator')!;
   private elContactLed = document.getElementById('contact-led')!;
   private elReloadRing = document.getElementById('reload-ring')!;
@@ -1102,6 +1103,7 @@ class VoidkickGame {
   private pauseRun(): void {
     this.isPlaying = false;
     this.weapons.isTriggerHeld = false;
+    this.weapons.cancelQueuedShot();
     this.weapons.setAiming(false);
     this.syncAimUI();
     this.renderAllWeaponGrids();
@@ -1514,10 +1516,18 @@ class VoidkickGame {
     }
   }
 
+  private syncCooldownHUD(): void {
+    const isCoolingDown = this.weapons.isCoolingDown;
+    if (isCoolingDown === this.isCooldownShown) return;
+    this.isCooldownShown = isCoolingDown;
+    this.elAmmoPips.classList.toggle('cooling', isCoolingDown);
+  }
+
   private freezeForResults(): void {
     this.isVictory = true;
     this.isPlaying = false;
     this.weapons.isTriggerHeld = false;
+    this.weapons.cancelQueuedShot();
     this.weapons.setAiming(false);
     this.syncAimUI();
     this.audio.playVictory();
@@ -1922,6 +1932,7 @@ class VoidkickGame {
       this.elScreenFlash.style.opacity = String(this.flashAlpha);
     }
 
+    this.syncCooldownHUD();
     this.movementEffects.update(dt);
     const isSoloRun = this.isPlaying && !this.isVictory && this.gameMode !== 'multiplayer';
     this.ghost.update(isSoloRun, this.runTimer, dt);

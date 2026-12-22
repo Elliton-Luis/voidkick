@@ -4,6 +4,7 @@ import { raycastOBBBlocks } from './physics';
 import { PlayerController } from './player';
 import { ShotEffects } from './shotEffects';
 import { GameMode, OBBBlock, PlayerHitResult, RemotePlayerTarget, WeaponId } from './types';
+import { WeaponCooldowns } from './weaponCooldowns';
 import { buildWeaponMesh } from './weaponModels';
 
 export interface WeaponSpec {
@@ -47,7 +48,7 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     powerLabel: 'CAOS TOTAL',
     maxAmmo: 1,
     chargeCost: 1.0,
-    cooldown: 0.55,
+    cooldown: 1.5,
     recoilImpulse: 43.5,
     fallSaveFactor: 0.96,
     ballisticLockSec: 30, // effectively "until you touch a block" (cleared on landing)
@@ -73,7 +74,7 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     powerLabel: 'FORÇA MÁXIMA',
     maxAmmo: 1,
     chargeCost: 1.0,
-    cooldown: 0.34,
+    cooldown: 0.9,
     recoilImpulse: 19.8,
     fallSaveFactor: 0.86,
     ballisticLockSec: 0,
@@ -98,7 +99,7 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     powerLabel: 'FORÇA ALTA',
     maxAmmo: 2,
     chargeCost: 0.5,
-    cooldown: 0.24,
+    cooldown: 0.6,
     recoilImpulse: 11.2,
     fallSaveFactor: 0.72,
     ballisticLockSec: 0,
@@ -123,7 +124,7 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     powerLabel: 'IMPULSO MÉDIO',
     maxAmmo: 10,
     chargeCost: 0.1,
-    cooldown: 0.085,
+    cooldown: 0.35,
     recoilImpulse: 4.8,
     fallSaveFactor: 0.48,
     ballisticLockSec: 0,
@@ -148,7 +149,7 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     powerLabel: 'CONTROLE AÉREO',
     maxAmmo: 16,
     chargeCost: 1 / 16,
-    cooldown: 0.075,
+    cooldown: 0.1,
     recoilImpulse: 1.15,
     fallSaveFactor: 0.08,
     ballisticLockSec: 0,
@@ -251,7 +252,7 @@ export class WeaponSystem {
   };
 
   public isTriggerHeld = false;
-  private fireCooldownTimer = 0;
+  private readonly cooldowns = new WeaponCooldowns();
   private emptyClickCooldown = 0;
   private reloadLockoutTimer = 0;
   private speedStartWeapon: WeaponId = 'revolver';
@@ -297,6 +298,14 @@ export class WeaponSystem {
     return this.mode === 'speed' ? (this.speedWeapons ?? WEAPON_ORDER) : this.loadout;
   }
 
+  public get isCoolingDown(): boolean {
+    return this.cooldowns.isCooling(this.currentWeapon);
+  }
+
+  public cancelQueuedShot(): void {
+    this.cooldowns.cancelQueuedShot();
+  }
+
   public setSpeedStartWeapon(id: WeaponId): void {
     this.speedStartWeapon = id;
   }
@@ -310,6 +319,7 @@ export class WeaponSystem {
     for (const id of entered) this.independentAmmo[id] = 0;
     if (this.usableWeapons.includes(this.currentWeapon)) return;
     this.currentWeapon = entered[0] ?? this.usableWeapons[0];
+    this.cooldowns.cancelQueuedShot();
     this.syncVisibleMesh();
   }
 
@@ -336,6 +346,7 @@ export class WeaponSystem {
     this.loadout = weapons.slice(0, 2);
     if (!this.usableWeapons.includes(this.currentWeapon)) {
       this.currentWeapon = this.loadout[0];
+      this.cooldowns.cancelQueuedShot();
     }
     this.syncVisibleMesh();
   }
@@ -398,7 +409,7 @@ export class WeaponSystem {
     this.isAiming = false;
     this.adsBlend = 0;
     this.syncVisibleMesh();
-    this.fireCooldownTimer = 0;
+    this.cooldowns.reset();
     this.reloadLockoutTimer = 0;
     this.isTriggerHeld = false;
     this.recoilOffsetZ = 0;
@@ -420,7 +431,7 @@ export class WeaponSystem {
     this.adsBlend = 0;
     this.syncVisibleMesh();
     this.switchDrop = 0.16;
-    this.fireCooldownTimer = Math.min(this.fireCooldownTimer, 0.06);
+    this.cooldowns.startDraw();
     return true;
   }
 
@@ -463,14 +474,18 @@ export class WeaponSystem {
     if (player.freezeControls) return empty;
 
     const spec = WEAPON_SPECS[this.currentWeapon];
-    if (this.fireCooldownTimer > 0) return empty;
-
     if (this.getAvailableShots(this.currentWeapon) <= 0) {
       if (this.emptyClickCooldown <= 0) {
         audio.playEmpty();
         this.emptyClickCooldown = 0.22;
-        this.recoilOffsetZ = 0.025;
+        // O clique vazio na espera não pode cortar o coice do tiro anterior.
+        this.recoilOffsetZ = Math.max(this.recoilOffsetZ, 0.025);
       }
+      return empty;
+    }
+
+    if (this.cooldowns.isCooling(this.currentWeapon)) {
+      if (!spec.automatic) this.cooldowns.queueShot(this.currentWeapon);
       return empty;
     }
 
@@ -491,7 +506,7 @@ export class WeaponSystem {
       this.charge = Math.max(0, this.charge - spec.chargeCost);
     }
 
-    this.fireCooldownTimer = spec.cooldown;
+    this.cooldowns.startCooldown(this.currentWeapon, spec.cooldown);
     this.reloadLockoutTimer = 0.14;
 
     const impulseMult = this.mode === 'speed' && !spec.drainsAllOnFire ? 1.35 : 1.0;
@@ -635,12 +650,13 @@ export class WeaponSystem {
   ): void {
     const clampedDt = Math.min(dt, 0.05);
 
-    if (this.fireCooldownTimer > 0) this.fireCooldownTimer = Math.max(0, this.fireCooldownTimer - clampedDt);
+    this.cooldowns.advance(clampedDt);
     if (this.emptyClickCooldown > 0) this.emptyClickCooldown = Math.max(0, this.emptyClickCooldown - clampedDt);
     if (this.reloadLockoutTimer > 0) this.reloadLockoutTimer = Math.max(0, this.reloadLockoutTimer - clampedDt);
 
     const spec = WEAPON_SPECS[this.currentWeapon];
-    if (this.isTriggerHeld && spec.automatic && this.fireCooldownTimer <= 0) {
+    const isAutoShotDue = this.isTriggerHeld && spec.automatic && !this.isCoolingDown;
+    if (this.cooldowns.takeQueuedShot(this.currentWeapon) || isAutoShotDue) {
       const outcome = this.fireOnce(player, worldCamera, blocks, audio, remoteTargets);
       if (outcome.fired) {
         onFired(outcome);

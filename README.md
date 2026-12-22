@@ -13,6 +13,8 @@ Propel yourself across floating monoliths and moving platforms over the void usi
 - **MULTIPLAYER RACE:** P2P rooms (WebRTC via PeerJS). No timer: first to the portal wins. Shoot rivals to knock them into the void; falling sends you back to the start.
 
 ## Arsenal
+Every weapon has its own cooldown, which also runs while it is holstered: sniper 1.5s, revolver 0.9s, shotgun 0.6s, pistol 0.35s, SMG 0.1s. On the non-automatic weapons, a click in the last 0.12s of the cooldown fires as soon as it ends. The ammo bars dim while the weapon in hand cannot fire.
+
 - **SNIPER (`×1`):** The final gamble. Colossal recoil, drains every weapon and locks air control until you touch a block. Hit or die.
 - **REVÓLVER (`×1`):** Heavy 1-shot hand-cannon.
 - **SHOTGUN (`×2`):** Double-shot impulse, brutal point-blank knockback.
