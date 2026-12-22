@@ -921,6 +921,72 @@ body {
   font-size: 12.5px !important;
 }
 
+/* Active Room Banner (HUGE Neon Room Code + Copy Actions) */
+.mp-active-room {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 16px 22px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  border: 1.5px solid color-mix(in srgb, var(--accent-cyan) 55%, transparent);
+  background:
+    radial-gradient(ellipse at 20% 50%, rgba(38, 217, 255, 0.16), transparent 62%),
+    radial-gradient(ellipse at 85% 50%, rgba(217, 70, 239, 0.12), transparent 60%),
+    var(--tile-bg);
+  box-shadow:
+    0 0 28px rgba(38, 217, 255, 0.16),
+    inset 0 0 22px rgba(38, 217, 255, 0.08);
+}
+
+.mp-room-code-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mp-room-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+}
+
+.mp-room-code-big {
+  font-size: clamp(32px, 5vw, 46px);
+  font-weight: 900;
+  letter-spacing: 0.26em;
+  line-height: 1.05;
+  color: var(--accent-cyan);
+  text-shadow:
+    0 0 18px rgba(38, 217, 255, 0.65),
+    0 0 36px rgba(38, 217, 255, 0.3);
+  user-select: text;
+}
+
+body.light-mode .mp-room-code-big {
+  text-shadow: 0 0 12px rgba(2, 132, 199, 0.25);
+}
+
+.mp-room-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.danger-btn {
+  border-color: color-mix(in srgb, var(--accent-crimson) 55%, transparent) !important;
+  color: var(--accent-crimson) !important;
+}
+
+.danger-btn:hover {
+  background: rgba(255, 51, 85, 0.14) !important;
+  box-shadow: 0 0 16px rgba(255, 51, 85, 0.22);
+}
+
 .mp-roster {
   display: flex;
   flex-wrap: wrap;

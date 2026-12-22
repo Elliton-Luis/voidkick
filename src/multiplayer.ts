@@ -1,7 +1,8 @@
 import Peer, { DataConnection } from 'peerjs';
 import * as THREE from 'three';
+import { buildCyberRobotAvatar, CyberRobotRig } from './robotAvatar';
 import { RemotePlayerTarget, WeaponId } from './types';
-import { ShotTraceEvent, WEAPON_SPECS } from './weapons';
+import { ShotTraceEvent } from './weapons';
 
 const PEER_PREFIX = 'voidkick-rm-';
 
@@ -60,9 +61,8 @@ type MpPacket =
 interface RemoteAvatar {
   id: string;
   info: MpPlayerInfo;
+  rig: CyberRobotRig;
   root: THREE.Group;
-  headGroup: THREE.Group;
-  gunMesh: THREE.Mesh;
   nameSprite: THREE.Sprite;
   targetPos: THREE.Vector3;
   vel: THREE.Vector3;
@@ -563,15 +563,14 @@ export class MultiplayerManager {
       }
     }
 
-    // Smoothly interpolate 3D remote player avatars
+    // Smoothly interpolate & animate 3D cyber-robot avatars
     const alpha = 1 - Math.exp(-18 * dt);
     this.avatars.forEach((av) => {
       // Dead-reckoning step + smooth lerp
       av.targetPos.addScaledVector(av.vel, dt * 0.45);
       av.root.position.lerp(av.targetPos, alpha);
       av.root.rotation.y = av.targetYaw;
-      av.headGroup.rotation.x = av.targetPitch;
-      av.root.scale.y = THREE.MathUtils.lerp(av.root.scale.y, av.isSliding ? 0.68 : 1.0, alpha);
+      av.rig.animate(dt, av.vel, av.isSliding, av.targetPitch);
     });
   }
 
@@ -600,51 +599,17 @@ export class MultiplayerManager {
   }
 
   private createAvatar(info: MpPlayerInfo): void {
-    const root = new THREE.Group();
-    const colorNum = parseInt(info.color.replace('#', ''), 16);
-
-    // Stylized Low-Poly Cyber-Runner Torso & Legs
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: colorNum,
-      flatShading: true,
-      roughness: 0.4,
-      metalness: 0.2,
-    });
-    const darkMat = new THREE.MeshStandardMaterial({
-      color: 0x161b28,
-      flatShading: true,
-      roughness: 0.5,
-    });
-    const visorMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.85, 0.38), bodyMat);
-    torso.position.y = 0.05;
-
-    const legs = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.72, 0.32), darkMat);
-    legs.position.y = -0.62;
-
-    const headGroup = new THREE.Group();
-    headGroup.position.y = 0.66;
-    const head = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), darkMat);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.12, 0.22), visorMat);
-    visor.position.set(0, 0.03, -0.18);
-
-    const gunMat = new THREE.MeshBasicMaterial({ color: WEAPON_SPECS.revolver.color });
-    const gunMesh = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.62), gunMat);
-    gunMesh.position.set(0.38, -0.22, -0.35);
-    headGroup.add(head, visor, gunMesh);
-
+    const rig = buildCyberRobotAvatar(info.color);
     const nameSprite = createNameSprite(info.name, info.color);
-
-    root.add(torso, legs, headGroup, nameSprite);
-    this.scene.add(root);
+    nameSprite.position.set(0, 1.48, 0);
+    rig.root.add(nameSprite);
+    this.scene.add(rig.root);
 
     this.avatars.set(info.id, {
       id: info.id,
       info,
-      root,
-      headGroup,
-      gunMesh,
+      rig,
+      root: rig.root,
       nameSprite,
       targetPos: new THREE.Vector3(0, 2, 0),
       vel: new THREE.Vector3(),
@@ -682,10 +647,6 @@ export class MultiplayerManager {
     av.targetYaw = pkt.yaw;
     av.targetPitch = pkt.pitch;
     av.isSliding = pkt.sl;
-
-    const spec = WEAPON_SPECS[pkt.w];
-    if (spec) {
-      (av.gunMesh.material as THREE.MeshBasicMaterial).color.setHex(spec.color);
-    }
+    av.rig.setWeapon(pkt.w);
   }
 }

@@ -100,13 +100,19 @@ class VoidkickGame {
   private speedCanvas = document.getElementById('speed-lines') as HTMLCanvasElement;
   private speedCtx = this.speedCanvas.getContext('2d')!;
 
-  // MP Lobby inputs
+  // MP Lobby inputs & room banner
+  private elMpSetupPanel = document.getElementById('mp-setup-panel')!;
+  private elMpActiveRoom = document.getElementById('mp-active-room')!;
+  private elMpRoomCodeBig = document.getElementById('mp-room-code-big')!;
+  private elMpRoomRoleLabel = document.getElementById('mp-room-role-label')!;
   private elMpNameInput = document.getElementById('mp-name-input') as HTMLInputElement;
   private elMpCodeInput = document.getElementById('mp-code-input') as HTMLInputElement;
   private elMpNetStatus = document.getElementById('mp-net-status')!;
   private elMpRoster = document.getElementById('mp-roster')!;
   private elBtnMpStart = document.getElementById('btn-mp-start') as HTMLButtonElement;
+  private elBtnMpCopyCode = document.getElementById('btn-mp-copy-code') as HTMLButtonElement;
   private elBtnMpCopy = document.getElementById('btn-mp-copy') as HTMLButtonElement;
+  private elBtnMpLeave = document.getElementById('btn-mp-leave') as HTMLButtonElement;
 
   constructor() {
     this.container = document.getElementById('app')!;
@@ -559,8 +565,18 @@ class VoidkickGame {
   }
 
   private syncMpControls(): void {
-    this.elBtnMpCopy.classList.toggle('hidden', !this.mp.isConnected);
-    if (!this.mp.isConnected) {
+    const connected = this.mp.isConnected;
+    this.elMpSetupPanel.classList.toggle('hidden', connected);
+    this.elMpActiveRoom.classList.toggle('hidden', !connected);
+
+    if (connected) {
+      this.elMpRoomCodeBig.textContent = this.mp.roomCode || '----';
+      this.elMpRoomRoleLabel.textContent = this.mp.isHost
+        ? 'SALA CRIADA · COMPARTILHE O CÓDIGO OU O LINK'
+        : 'CONECTADO NA SALA · AGUARDANDO O HOST';
+    }
+
+    if (!connected) {
       this.elBtnMpStart.disabled = true;
       this.elBtnMpStart.textContent = 'CRIE OU ENTRE NUMA SALA';
     } else if (this.mp.isHost) {
@@ -638,13 +654,31 @@ class VoidkickGame {
       this.mp.joinRoom(nick, this.elMpCodeInput.value);
     });
 
+    this.elBtnMpCopyCode.addEventListener('click', () => {
+      if (!this.mp.roomCode) return;
+      void navigator.clipboard?.writeText(this.mp.roomCode);
+      this.elBtnMpCopyCode.textContent = 'CÓDIGO COPIADO!';
+      setTimeout(() => {
+        this.elBtnMpCopyCode.textContent = 'COPIAR CÓDIGO';
+      }, 1500);
+    });
+
     this.elBtnMpCopy.addEventListener('click', () => {
       const url = `${window.location.origin}${window.location.pathname}?room=${this.mp.roomCode}`;
       void navigator.clipboard?.writeText(url);
-      this.elBtnMpCopy.textContent = 'COPIADO!';
+      this.elBtnMpCopy.textContent = 'LINK COPIADO!';
       setTimeout(() => {
         this.elBtnMpCopy.textContent = 'COPIAR LINK';
       }, 1500);
+    });
+
+    this.elBtnMpLeave.addEventListener('click', () => {
+      this.mp.disconnect();
+      this.elMpRoster.innerHTML = '';
+      this.elMpNetStatus.textContent = 'DESCONECTADO';
+      this.elMpNetStatus.classList.remove('error');
+      this.syncMpControls();
+      this.renderAllLevelGrids();
     });
 
     this.elBtnMpStart.addEventListener('click', () => {

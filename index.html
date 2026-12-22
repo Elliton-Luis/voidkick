@@ -169,24 +169,37 @@
           </div>
         </div>
 
-        <!-- Room Connect Strip -->
-        <div class="mp-connect-bar">
+        <!-- Room Connect Strip (Shown ONLY when disconnected) -->
+        <div id="mp-setup-panel" class="mp-connect-bar">
           <div class="mp-field">
             <label for="mp-name-input">NICK</label>
             <input id="mp-name-input" type="text" maxlength="12" placeholder="SEU NOME" value="PLAYER" />
           </div>
 
-          <button id="btn-mp-host" class="primary-btn small-action" type="button">CRIAR SALA</button>
+          <button id="btn-mp-host" class="primary-btn small-action" type="button">+ CRIAR SALA</button>
 
           <div class="mp-divider">OU</div>
 
           <div class="mp-field code-field">
-            <label for="mp-code-input">SALA</label>
-            <input id="mp-code-input" type="text" maxlength="6" placeholder="CÓDIGO" />
+            <label for="mp-code-input">CÓDIGO</label>
+            <input id="mp-code-input" type="text" maxlength="6" placeholder="A7K9" />
           </div>
 
-          <button id="btn-mp-join" class="sec-btn small-action" type="button">ENTRAR</button>
-          <button id="btn-mp-copy" class="sec-btn small-action hidden" type="button">COPIAR LINK</button>
+          <button id="btn-mp-join" class="sec-btn small-action" type="button">ENTRAR NA SALA</button>
+        </div>
+
+        <!-- Active Room Banner (Shown ONLY when connected — HUGE room code + copy buttons!) -->
+        <div id="mp-active-room" class="mp-active-room hidden">
+          <div class="mp-room-code-block">
+            <span class="mp-room-label" id="mp-room-role-label">CÓDIGO DA SALA · COMPARTILHE COM AMIGOS</span>
+            <div id="mp-room-code-big" class="mp-room-code-big">----</div>
+          </div>
+
+          <div class="mp-room-actions">
+            <button id="btn-mp-copy-code" class="primary-btn small-action" type="button">COPIAR CÓDIGO</button>
+            <button id="btn-mp-copy" class="sec-btn small-action" type="button">COPIAR LINK</button>
+            <button id="btn-mp-leave" class="sec-btn small-action danger-btn" type="button">SAIR</button>
+          </div>
         </div>
 
         <!-- Connected Players Roster -->
