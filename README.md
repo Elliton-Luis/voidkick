@@ -1,5 +1,7 @@
 # VOIDKICK
 
+![VOIDKICK](docs/marca/voidkick-logo.svg)
+
 Low-gravity 3D FPS recoil parkour built with **Three.js + TypeScript + Vite**.
 
 Propel yourself across floating monoliths and moving platforms over the void using weapon recoil. Touching **any block at any angle** reloads your arsenal and enables a new jump or wall-jump.
