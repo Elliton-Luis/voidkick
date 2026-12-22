@@ -11,11 +11,77 @@ const THEME_STORAGE_KEY = 'void_recoil_theme';
 const LOADOUT_STORAGE_KEY = 'void_recoil_loadout';
 const MODE_STORAGE_KEY = 'void_recoil_mode';
 
-const WEAPON_UI_META: Record<WeaponId, { code: string; power: number }> = {
-  revolver: { code: 'REV', power: 4 },
-  shotgun: { code: 'SHG', power: 3 },
-  pistol: { code: 'PST', power: 2 },
-  smg: { code: 'SMG', power: 1 },
+const WEAPON_UI_META: Record<WeaponId, { code: string; power: number; svg: string }> = {
+  revolver: {
+    code: 'REV',
+    power: 4,
+    svg: `<svg viewBox="0 0 160 64" aria-hidden="true">
+      <!-- Magnum barrel + top rib -->
+      <polygon class="gun-body" points="72,14 150,14 150,27 142,30 72,30" />
+      <!-- Front sight -->
+      <polygon fill="#ff3355" points="141,8 148,8 148,14 141,14" />
+      <!-- Barrel glowing energy core -->
+      <rect x="82" y="20" width="58" height="4.5" rx="1" fill="#ff3355" />
+      <!-- Frame & trigger guard -->
+      <polygon class="gun-body" points="34,16 74,16 74,36 52,36 44,58 24,58 34,33 28,24" />
+      <path d="M50,35 L66,35 L63,45 L48,45 Z" fill="none" stroke="currentColor" stroke-width="2.5" opacity="0.55" />
+      <!-- Hammer -->
+      <polygon class="gun-body" points="28,11 37,16 32,21 24,15" />
+      <!-- 6-shot revolving cylinder -->
+      <rect x="46" y="15" width="25" height="18" rx="3" fill="#ff3355" />
+      <rect x="50" y="18" width="7" height="4" rx="1" class="gun-body" />
+      <rect x="60" y="18" width="7" height="4" rx="1" class="gun-body" />
+      <rect x="50" y="25" width="7" height="4" rx="1" class="gun-body" />
+      <rect x="60" y="25" width="7" height="4" rx="1" class="gun-body" />
+    </svg>`,
+  },
+  shotgun: {
+    code: 'SHG',
+    power: 3,
+    svg: `<svg viewBox="0 0 160 64" aria-hidden="true">
+      <!-- Twin long barrels -->
+      <rect x="68" y="14" width="86" height="6.5" rx="1" class="gun-body" />
+      <rect x="68" y="22" width="82" height="5.5" rx="1" class="gun-body" />
+      <!-- Receiver & stock grip -->
+      <polygon class="gun-body" points="28,14 72,14 72,33 44,33 31,58 12,58 25,31" />
+      <!-- Orange pump forend -->
+      <polygon fill="#ff8c24" points="80,28 126,28 121,38 76,38" />
+      <!-- Glowing chamber core -->
+      <rect x="40" y="20" width="24" height="5" rx="1" fill="#ff8c24" />
+    </svg>`,
+  },
+  pistol: {
+    code: 'PST',
+    power: 3,
+    svg: `<svg viewBox="0 0 160 64" aria-hidden="true">
+      <!-- Compact tactical slide -->
+      <polygon class="gun-body" points="40,14 128,14 128,29 40,29" />
+      <!-- Sights & glowing green slide stripe -->
+      <rect x="44" y="9" width="7" height="5" fill="#39e58c" />
+      <rect x="118" y="10" width="6" height="4" fill="#39e58c" />
+      <rect x="54" y="20" width="62" height="4.5" rx="1" fill="#39e58c" />
+      <!-- Lower frame & grip -->
+      <polygon class="gun-body" points="40,29 116,29 113,35 66,35 55,58 35,58 45,34" />
+      <path d="M64,34 L82,34 L79,44 L61,44 Z" fill="none" stroke="currentColor" stroke-width="2.5" opacity="0.55" />
+    </svg>`,
+  },
+  smg: {
+    code: 'SMG',
+    power: 2,
+    svg: `<svg viewBox="0 0 160 64" aria-hidden="true">
+      <!-- Upper receiver + barrel -->
+      <polygon class="gun-body" points="28,15 128,15 128,32 28,32" />
+      <rect x="128" y="19" width="22" height="7" rx="1" class="gun-body" />
+      <!-- Top rail -->
+      <rect x="36" y="10" width="78" height="4" rx="1" class="gun-body" />
+      <!-- Glowing cyan plasma core -->
+      <rect x="42" y="21" width="74" height="4.5" rx="1" fill="#26d9ff" />
+      <!-- Rear pistol grip -->
+      <polygon class="gun-body" points="34,32 52,32 43,57 26,57" />
+      <!-- Forward angled glowing cyan magazine -->
+      <polygon fill="#26d9ff" points="86,32 101,32 111,58 96,58" />
+    </svg>`,
+  },
 };
 
 class ShotParkourGame {
@@ -296,7 +362,7 @@ class ShotParkourGame {
 
   private updateLevelBadge(): void {
     const tag = this.gameMode === 'speed' ? 'SPD' : 'CNT';
-    this.elLevelName.textContent = `${this.currentLevel.code}·${tag}`;
+    this.elLevelName.textContent = `${this.currentLevel.code} // ${this.currentLevel.name} · ${tag}`;
   }
 
   private renderWeaponCards(): void {
@@ -322,13 +388,14 @@ class ShotParkourGame {
         barsHtml += `<span class="w-power-seg" ${activeStyle}></span>`;
       }
 
-      const slotLabel = isEquipped ? `0${slotIdx + 1}` : '—';
+      const slotLabel = isEquipped ? `SLOT ${slotIdx + 1}` : 'OFF';
 
       card.innerHTML = `
         <div class="w-card-head">
-          <span class="w-card-name" style="color:${spec.cssColor}">${meta.code}</span>
+          <span class="w-card-name" style="color:${spec.cssColor}">${spec.name}</span>
           <span class="w-slot-tag" style="${isEquipped ? `background:${spec.cssColor}` : ''}">${slotLabel}</span>
         </div>
+        <div class="w-art">${meta.svg}</div>
         <div class="w-card-meta">
           <div class="w-power-bars">${barsHtml}</div>
           <span class="w-ammo-count">×${spec.maxAmmo}</span>
@@ -377,9 +444,10 @@ class ShotParkourGame {
       card.innerHTML = `
         <div class="lvl-top">
           <span class="lvl-num">${lvl.code}</span>
-          ${hasMoving ? '<span class="lvl-mov-dot" title="Moving blocks"></span>' : ''}
+          ${hasMoving ? '<span class="lvl-mov-dot" title="Plataformas móveis"></span>' : ''}
         </div>
-        <div class="lvl-pb ${pb !== null ? 'has-pb' : ''}">${pb !== null ? `${pb.toFixed(2)}s` : `${lvl.medals.gold.toFixed(1)}s`}</div>
+        <div class="lvl-name">${lvl.name}</div>
+        <div class="lvl-pb ${pb !== null ? 'has-pb' : ''}">${pb !== null ? `PB ${pb.toFixed(2)}s` : `S < ${lvl.medals.gold.toFixed(1)}s`}</div>
       `;
       card.addEventListener('click', () => {
         this.loadLevel(idx);
@@ -802,11 +870,11 @@ class ShotParkourGame {
 
     this.elWeaponTabs.innerHTML = '';
     this.weapons.loadout.forEach((wId, idx) => {
-      const meta = WEAPON_UI_META[wId];
+      const wSpec = WEAPON_SPECS[wId];
       const shots = this.weapons.getAvailableShots(wId);
       const tab = document.createElement('div');
       tab.className = `w-tab ${wId}` + (wId === active ? ' active' : '');
-      tab.textContent = `${idx + 1}:${meta.code}·${shots}`;
+      tab.textContent = `[${idx + 1}] ${wSpec.name} · ${shots}`;
       this.elWeaponTabs.appendChild(tab);
     });
 
@@ -849,7 +917,7 @@ class ShotParkourGame {
     }
 
     const modeTag = this.gameMode === 'speed' ? 'SPD' : 'CNT';
-    document.getElementById('vic-title')!.textContent = `${this.currentLevel.code} // ${modeTag}`;
+    document.getElementById('vic-title')!.textContent = `${this.currentLevel.code} // ${this.currentLevel.name} · ${modeTag}`;
     document.getElementById('vic-time')!.textContent = `${finalTime.toFixed(3)}s`;
     document.getElementById('vic-pb-note')!.textContent = isNewPB
       ? 'NEW PB'
