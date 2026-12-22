@@ -58,6 +58,12 @@ export class PlayerController {
   private recoilDetachTimer = 0;
   private landingGraceTimer = 0;
   private slideBoostCooldown = 0;
+  /**
+   * Uncontrollable ballistic lock (triggered by SNIPER self-recoil or heavy enemy knockback):
+   * disables air braking/steering and overspeed drag until touching a block!
+   */
+  public ballisticLockTimer = 0;
+  public freezeControls = false;
   private eyeOffsetCurrent = 0.66;
   private wasTouchingLastFrame = false;
 
@@ -105,6 +111,7 @@ export class PlayerController {
     this.recoilDetachTimer = 0;
     this.landingGraceTimer = 0;
     this.slideBoostCooldown = 0;
+    this.ballisticLockTimer = 0;
     this.isSliding = false;
     this.eyeOffsetCurrent = 0.66;
     this.hasMovedOrShot = false;
@@ -142,14 +149,19 @@ export class PlayerController {
     return out.set(this.pos.x, this.pos.y + this.eyeOffsetCurrent, this.pos.z);
   }
 
-  public applyWeaponRecoil(aimDir: THREE.Vector3, impulse: number, fallSaveFactor: number): void {
+  public applyWeaponRecoil(
+    aimDir: THREE.Vector3,
+    impulse: number,
+    fallSaveFactor: number,
+    ballisticLockSec = 0
+  ): void {
     this.hasMovedOrShot = true;
     const rx = -aimDir.x;
     const ry = -aimDir.y;
     const rz = -aimDir.z;
 
     if (ry > 0.22 && this.vel.y < 0) {
-      const cancelStrength = THREE.MathUtils.clamp(ry * fallSaveFactor, 0, 0.88);
+      const cancelStrength = THREE.MathUtils.clamp(ry * fallSaveFactor, 0, 0.92);
       this.vel.y *= 1 - cancelStrength;
     }
 
@@ -157,15 +169,34 @@ export class PlayerController {
     this.vel.y += ry * impulse;
     this.vel.z += rz * impulse;
 
+    if (ballisticLockSec > 0) {
+      this.ballisticLockTimer = Math.max(this.ballisticLockTimer, ballisticLockSec);
+    }
+
     // Detach from moving platform carry if recoil blasts away from the surface
     if (this.isTouchingSurface) {
       const away =
         rx * this.contactNormal.x + ry * this.contactNormal.y + rz * this.contactNormal.z;
-      if (away > 0.2) {
+      if (away > 0.18 || ballisticLockSec > 0) {
         this.ridingBlockId = -1;
-        this.recoilDetachTimer = 0.12;
-        this.landingGraceTimer = 0.11;
+        this.recoilDetachTimer = 0.14;
+        this.landingGraceTimer = 0.12;
       }
+    }
+  }
+
+  /**
+   * Applied in Multiplayer when another player shoots you!
+   * Pure physics knockback detaching you from blocks & flinging you toward the void.
+   */
+  public applyExternalKnockback(impulse: THREE.Vector3, lockDurationSec = 0.35): void {
+    this.ridingBlockId = -1;
+    this.isTouchingSurface = false;
+    this.recoilDetachTimer = 0.18;
+    this.landingGraceTimer = 0.18;
+    this.vel.add(impulse);
+    if (lockDurationSec > 0) {
+      this.ballisticLockTimer = Math.max(this.ballisticLockTimer, lockDurationSec);
     }
   }
 
@@ -187,6 +218,7 @@ export class PlayerController {
     if (this.recoilDetachTimer > 0) this.recoilDetachTimer = Math.max(0, this.recoilDetachTimer - clampedDt);
     if (this.landingGraceTimer > 0) this.landingGraceTimer = Math.max(0, this.landingGraceTimer - clampedDt);
     if (this.slideBoostCooldown > 0) this.slideBoostCooldown = Math.max(0, this.slideBoostCooldown - clampedDt);
+    if (this.ballisticLockTimer > 0) this.ballisticLockTimer = Math.max(0, this.ballisticLockTimer - clampedDt);
 
     this.kickPitch = THREE.MathUtils.lerp(this.kickPitch, 0, 1 - Math.exp(-18 * clampedDt));
 
@@ -218,8 +250,8 @@ export class PlayerController {
     this._forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     this._right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
 
-    const moveF = (this.keys.forward ? 1 : 0) - (this.keys.backward ? 1 : 0);
-    const moveR = (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0);
+    const moveF = this.freezeControls ? 0 : (this.keys.forward ? 1 : 0) - (this.keys.backward ? 1 : 0);
+    const moveR = this.freezeControls ? 0 : (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0);
 
     this._wishDir.set(0, 0, 0);
     if (moveF !== 0 || moveR !== 0) {
@@ -379,6 +411,9 @@ export class PlayerController {
       if (!this.wasTouchingLastFrame) {
         this.landingGraceTimer = 0.085;
       }
+      if (this.recoilDetachTimer <= 0) {
+        this.ballisticLockTimer = 0;
+      }
 
       this.isTouchingSurface = true;
       this.contactNormal.copy(bestNormal);
@@ -460,10 +495,13 @@ export class PlayerController {
 
   private applyAirMovement(dt: number): void {
     const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
-    // CONTEST caps cross-map coasting with overspeed drag; SPEED leaves momentum uncapped!
-    const baseDrag = this.mode === 'speed' ? 0.022 : AIR_DRAG;
+    const isBallistic = this.ballisticLockTimer > 0;
+    // Sniper ballistic lock strips away overspeed braking and air steering ("acerta ou morre"!)
+    const baseDrag = isBallistic ? 0.008 : this.mode === 'speed' ? 0.022 : AIR_DRAG;
     const extraOverspeedDrag =
-      this.mode === 'contest' && horizSpeed > 26 ? (horizSpeed - 26) * 0.032 : 0;
+      !isBallistic && this.mode === 'contest' && horizSpeed > 26
+        ? (horizSpeed - 26) * 0.032
+        : 0;
     const totalDrag = baseDrag + extraOverspeedDrag;
 
     if (totalDrag > 0) {
@@ -473,10 +511,11 @@ export class PlayerController {
     }
 
     if (this._wishDir.lengthSq() > 0) {
+      const steerScale = isBallistic ? 0.06 : 1.0;
       const currentSpeed = this.vel.x * this._wishDir.x + this.vel.z * this._wishDir.z;
       const addSpeed = AIR_WISH_SPEED - currentSpeed;
       if (addSpeed > 0) {
-        const accelSpeed = Math.min(addSpeed, AIR_ACCEL * dt);
+        const accelSpeed = Math.min(addSpeed, AIR_ACCEL * steerScale * dt);
         this.vel.x += this._wishDir.x * accelSpeed;
         this.vel.z += this._wishDir.z * accelSpeed;
       }

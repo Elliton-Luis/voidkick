@@ -51,9 +51,58 @@ export class SynthAudio {
 
   public updateWind(speedMetersPerSec: number): void {
     if (!this.ctx || !this.windGain) return;
-    const normalized = Math.max(0, Math.min(1, (speedMetersPerSec - 13) / 28));
-    const target = normalized * normalized * 0.11;
+    const normalized = Math.max(0, Math.min(1, (speedMetersPerSec - 13) / 32));
+    const target = normalized * normalized * 0.12;
     this.windGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.06);
+  }
+
+  /** Massive Rail-Sniper crack + sub shockwave + high-voltage ring */
+  public playSniper(): void {
+    this.unlock();
+    if (!this.ctx || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+
+    // Thunderous sub-bass rail slam
+    const sub = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(320, now);
+    sub.frequency.exponentialRampToValueAtTime(22, now + 0.52);
+    subGain.gain.setValueAtTime(0.75, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+    sub.connect(subGain);
+    subGain.connect(this.ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.56);
+
+    // High-voltage supersonic rail whine
+    const rail = this.ctx.createOscillator();
+    const railGain = this.ctx.createGain();
+    rail.type = 'sawtooth';
+    rail.frequency.setValueAtTime(1850, now);
+    rail.frequency.exponentialRampToValueAtTime(140, now + 0.28);
+    railGain.gain.setValueAtTime(0.32, now);
+    railGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    rail.connect(railGain);
+    railGain.connect(this.ctx.destination);
+    rail.start(now);
+    rail.stop(now + 0.31);
+
+    // Supersonic crack noise
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(4200, now);
+    filter.frequency.exponentialRampToValueAtTime(180, now + 0.45);
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(0.55, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(this.ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.48);
   }
 
   public playShotgun(): void {
@@ -91,13 +140,11 @@ export class SynthAudio {
     noise.stop(now + 0.23);
   }
 
-  /** Heavy 1-shot Revolver hand-cannon boom + metallic ring */
   public playRevolver(): void {
     this.unlock();
     if (!this.ctx || !this.noiseBuffer) return;
     const now = this.ctx.currentTime;
 
-    // Massive sub-cannon punch
     const sub = this.ctx.createOscillator();
     const subGain = this.ctx.createGain();
     sub.type = 'sine';
@@ -110,7 +157,6 @@ export class SynthAudio {
     sub.start(now);
     sub.stop(now + 0.37);
 
-    // Metallic magnum crack
     const crack = this.ctx.createOscillator();
     const crackGain = this.ctx.createGain();
     crack.type = 'sawtooth';
@@ -123,7 +169,6 @@ export class SynthAudio {
     crack.start(now);
     crack.stop(now + 0.16);
 
-    // High-energy blast tail
     const noise = this.ctx.createBufferSource();
     noise.buffer = this.noiseBuffer;
     const filter = this.ctx.createBiquadFilter();
@@ -143,7 +188,6 @@ export class SynthAudio {
     noise.stop(now + 0.32);
   }
 
-  /** Snappy tactical Pistol tap */
   public playPistol(): void {
     this.unlock();
     if (!this.ctx || !this.noiseBuffer) return;
@@ -196,6 +240,58 @@ export class SynthAudio {
     gain.connect(this.ctx.destination);
     osc.start(now);
     osc.stop(now + 0.08);
+  }
+
+  /** Crisp FPS hitmarker ding when you knock back an enemy player! */
+  public playHitConfirm(): void {
+    this.unlock();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1320, now);
+    osc.frequency.setValueAtTime(1760, now + 0.03);
+    gain.gain.setValueAtTime(0.24, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+
+  /** Heavy thud when another player blasts you with knockback! */
+  public playKnocked(): void {
+    this.unlock();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + 0.24);
+    gain.gain.setValueAtTime(0.45, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  }
+
+  public playCountdownBeep(isGo: boolean): void {
+    this.unlock();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(isGo ? 880 : 440, now);
+    gain.gain.setValueAtTime(0.22, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (isGo ? 0.28 : 0.14));
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + (isGo ? 0.3 : 0.15));
   }
 
   public playEmpty(): void {

@@ -1,33 +1,47 @@
 import * as THREE from 'three';
 import { SynthAudio } from './audio';
 import { LEVELS } from './levels';
+import { MpPlayerInfo, MultiplayerManager } from './multiplayer';
 import { createOBBBlocks, updateOBBBlocksMotion } from './physics';
 import { PlayerController } from './player';
 import { BlockKind, GameMode, LevelDef, OBBBlock, ThemeMode, WeaponId } from './types';
-import { WEAPON_ORDER, WEAPON_SPECS, WeaponSystem } from './weapons';
+import { FireOutcome, WEAPON_ORDER, WEAPON_SPECS, WeaponSystem } from './weapons';
 
 const PB_STORAGE_PREFIX = 'void_recoil_pb_v3_';
 const THEME_STORAGE_KEY = 'void_recoil_theme';
 const LOADOUT_STORAGE_KEY = 'void_recoil_loadout';
 const MODE_STORAGE_KEY = 'void_recoil_mode';
+const NICK_STORAGE_KEY = 'voidkick_nick';
 
 const WEAPON_UI_META: Record<WeaponId, { code: string; power: number; svg: string }> = {
+  sniper: {
+    code: 'SNP',
+    power: 5,
+    svg: `<svg viewBox="0 0 170 64" aria-hidden="true">
+      <!-- Floating holographic sniper scope -->
+      <rect x="44" y="5" width="44" height="8" rx="2" class="gun-body" />
+      <rect x="48" y="7" width="36" height="4" rx="1" fill="#d946ef" />
+      <rect x="54" y="13" width="5" height="5" class="gun-body" />
+      <rect x="74" y="13" width="5" height="5" class="gun-body" />
+      <!-- Long twin railgun barrel prongs -->
+      <rect x="76" y="18" width="90" height="4.5" rx="1" class="gun-body" />
+      <rect x="76" y="27" width="86" height="4" rx="1" class="gun-body" />
+      <!-- Electric violet core beam -->
+      <rect x="42" y="23" width="118" height="3.5" rx="1" fill="#d946ef" />
+      <!-- Receiver + stock + angled grip -->
+      <polygon class="gun-body" points="10,18 78,18 78,34 46,34 36,58 20,58 29,34 10,30" />
+    </svg>`,
+  },
   revolver: {
     code: 'REV',
     power: 4,
     svg: `<svg viewBox="0 0 160 64" aria-hidden="true">
-      <!-- Magnum barrel + top rib -->
       <polygon class="gun-body" points="72,14 150,14 150,27 142,30 72,30" />
-      <!-- Front sight -->
       <polygon fill="#ff3355" points="141,8 148,8 148,14 141,14" />
-      <!-- Barrel glowing energy core -->
       <rect x="82" y="20" width="58" height="4.5" rx="1" fill="#ff3355" />
-      <!-- Frame & trigger guard -->
       <polygon class="gun-body" points="34,16 74,16 74,36 52,36 44,58 24,58 34,33 28,24" />
       <path d="M50,35 L66,35 L63,45 L48,45 Z" fill="none" stroke="currentColor" stroke-width="2.5" opacity="0.55" />
-      <!-- Hammer -->
       <polygon class="gun-body" points="28,11 37,16 32,21 24,15" />
-      <!-- 6-shot revolving cylinder -->
       <rect x="46" y="15" width="25" height="18" rx="3" fill="#ff3355" />
       <rect x="50" y="18" width="7" height="4" rx="1" class="gun-body" />
       <rect x="60" y="18" width="7" height="4" rx="1" class="gun-body" />
@@ -39,14 +53,10 @@ const WEAPON_UI_META: Record<WeaponId, { code: string; power: number; svg: strin
     code: 'SHG',
     power: 3,
     svg: `<svg viewBox="0 0 160 64" aria-hidden="true">
-      <!-- Twin long barrels -->
       <rect x="68" y="14" width="86" height="6.5" rx="1" class="gun-body" />
       <rect x="68" y="22" width="82" height="5.5" rx="1" class="gun-body" />
-      <!-- Receiver & stock grip -->
       <polygon class="gun-body" points="28,14 72,14 72,33 44,33 31,58 12,58 25,31" />
-      <!-- Orange pump forend -->
       <polygon fill="#ff8c24" points="80,28 126,28 121,38 76,38" />
-      <!-- Glowing chamber core -->
       <rect x="40" y="20" width="24" height="5" rx="1" fill="#ff8c24" />
     </svg>`,
   },
@@ -54,13 +64,10 @@ const WEAPON_UI_META: Record<WeaponId, { code: string; power: number; svg: strin
     code: 'PST',
     power: 3,
     svg: `<svg viewBox="0 0 160 64" aria-hidden="true">
-      <!-- Compact tactical slide -->
       <polygon class="gun-body" points="40,14 128,14 128,29 40,29" />
-      <!-- Sights & glowing green slide stripe -->
       <rect x="44" y="9" width="7" height="5" fill="#39e58c" />
       <rect x="118" y="10" width="6" height="4" fill="#39e58c" />
       <rect x="54" y="20" width="62" height="4.5" rx="1" fill="#39e58c" />
-      <!-- Lower frame & grip -->
       <polygon class="gun-body" points="40,29 116,29 113,35 66,35 55,58 35,58 45,34" />
       <path d="M64,34 L82,34 L79,44 L61,44 Z" fill="none" stroke="currentColor" stroke-width="2.5" opacity="0.55" />
     </svg>`,
@@ -69,22 +76,19 @@ const WEAPON_UI_META: Record<WeaponId, { code: string; power: number; svg: strin
     code: 'SMG',
     power: 2,
     svg: `<svg viewBox="0 0 160 64" aria-hidden="true">
-      <!-- Upper receiver + barrel -->
       <polygon class="gun-body" points="28,15 128,15 128,32 28,32" />
       <rect x="128" y="19" width="22" height="7" rx="1" class="gun-body" />
-      <!-- Top rail -->
       <rect x="36" y="10" width="78" height="4" rx="1" class="gun-body" />
-      <!-- Glowing cyan plasma core -->
       <rect x="42" y="21" width="74" height="4.5" rx="1" fill="#26d9ff" />
-      <!-- Rear pistol grip -->
       <polygon class="gun-body" points="34,32 52,32 43,57 26,57" />
-      <!-- Forward angled glowing cyan magazine -->
       <polygon fill="#26d9ff" points="86,32 101,32 111,58 96,58" />
     </svg>`,
   },
 };
 
-class ShotParkourGame {
+type ActiveMenuScreen = 'home' | 'solo' | 'mp';
+
+class VoidkickGame {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -93,9 +97,13 @@ class ShotParkourGame {
   private audio = new SynthAudio();
   private player = new PlayerController();
   private weapons: WeaponSystem;
+  private mp: MultiplayerManager;
 
   private theme: ThemeMode = 'dark';
+  private soloMode: 'contest' | 'speed' = 'contest';
   private gameMode: GameMode = 'contest';
+  private activeScreen: ActiveMenuScreen = 'home';
+
   private hemiLight!: THREE.HemisphereLight;
   private sunLight!: THREE.DirectionalLight;
   private rimLight!: THREE.DirectionalLight;
@@ -105,6 +113,7 @@ class ShotParkourGame {
 
   private currentLevelIndex = 0;
   private currentLevel: LevelDef = LEVELS[0];
+  private mpSpawnOffsetX = 0;
   private obbBlocks: OBBBlock[] = [];
   private blockMeshes: THREE.Mesh[] = [];
   private levelGroup = new THREE.Group();
@@ -113,20 +122,32 @@ class ShotParkourGame {
 
   private isPlaying = false;
   private isVictory = false;
-  /** Deterministic stage clock for moving platforms (resets to 0 on restartRun) */
   private stageTime = 0;
-  /** Speedrun timer (starts on player's first move/shot) */
   private runTimer = 0;
+  private countdownTimer = 0;
+  private lastCountdownInt = 0;
   private reloadPopTimer = 0;
+  private hitmarkerTimer = 0;
   private flashAlpha = 0;
+  private lastAttacker: { name: string; weapon: WeaponId; timer: number } | null = null;
   private lastTime = performance.now();
 
-  // HUD & Menu Elements
+  // Overlays & Elements
+  private elHome = document.getElementById('home-overlay')!;
   private elMenu = document.getElementById('menu-overlay')!;
+  private elMp = document.getElementById('mp-overlay')!;
   private elVictory = document.getElementById('victory-overlay')!;
   private elWeaponSelect = document.getElementById('weapon-select')!;
+  private elMpWeaponSelect = document.getElementById('mp-weapon-select')!;
   private elLevelSelect = document.getElementById('level-select')!;
-  private elBtnTheme = document.getElementById('btn-theme')!;
+  private elMpLevelSelect = document.getElementById('mp-level-select')!;
+  private elSoloTimerCard = document.getElementById('solo-timer-card')!;
+  private elMpRaceCard = document.getElementById('mp-race-card')!;
+  private elMpRaceStatus = document.getElementById('mp-race-status')!;
+  private elCountdown = document.getElementById('countdown-banner')!;
+  private elKillfeed = document.getElementById('killfeed')!;
+  private elHitmarker = document.getElementById('hitmarker')!;
+  private elSniperScope = document.getElementById('sniper-scope')!;
   private elLevelName = document.getElementById('level-name')!;
   private elTimer = document.getElementById('timer-display')!;
   private elPb = document.getElementById('pb-display')!;
@@ -140,6 +161,14 @@ class ShotParkourGame {
   private elScreenFlash = document.getElementById('screen-flash')!;
   private speedCanvas = document.getElementById('speed-lines') as HTMLCanvasElement;
   private speedCtx = this.speedCanvas.getContext('2d')!;
+
+  // MP Lobby inputs
+  private elMpNameInput = document.getElementById('mp-name-input') as HTMLInputElement;
+  private elMpCodeInput = document.getElementById('mp-code-input') as HTMLInputElement;
+  private elMpNetStatus = document.getElementById('mp-net-status')!;
+  private elMpRoster = document.getElementById('mp-roster')!;
+  private elBtnMpStart = document.getElementById('btn-mp-start') as HTMLButtonElement;
+  private elBtnMpCopy = document.getElementById('btn-mp-copy') as HTMLButtonElement;
 
   constructor() {
     this.container = document.getElementById('app')!;
@@ -165,10 +194,54 @@ class ShotParkourGame {
 
     const savedMode = localStorage.getItem(MODE_STORAGE_KEY);
     if (savedMode === 'speed' || savedMode === 'contest') {
-      this.gameMode = savedMode;
+      this.soloMode = savedMode;
     }
+    this.gameMode = this.soloMode;
     this.weapons.setMode(this.gameMode);
     this.player.mode = this.gameMode;
+
+    const savedNick = localStorage.getItem(NICK_STORAGE_KEY);
+    if (savedNick) {
+      this.elMpNameInput.value = savedNick;
+    }
+
+    this.mp = new MultiplayerManager(this.scene, {
+      onStatusChange: (txt, isErr) => {
+        this.elMpNetStatus.textContent = txt;
+        this.elMpNetStatus.classList.toggle('error', Boolean(isErr));
+        this.syncMpControls();
+      },
+      onRosterUpdate: (players, levelIdx) => {
+        if (this.currentLevelIndex !== levelIdx) {
+          this.loadLevel(levelIdx);
+        }
+        this.renderMpRoster(players);
+        this.renderAllLevelGrids();
+        this.syncMpControls();
+      },
+      onRaceStart: (levelIdx, spawnSlot, totalPlayers) => {
+        this.startMultiplayerRaceLocally(levelIdx, spawnSlot, totalPlayers);
+      },
+      onRemoteShot: (_shooterId, traces) => {
+        for (const tr of traces) {
+          this.weapons.spawnRemoteTracer(tr.start, tr.end, tr.weapon);
+        }
+      },
+      onLocalKnocked: (impulse, stunSec, attackerName, weapon) => {
+        this.player.applyExternalKnockback(impulse, stunSec);
+        this.audio.playKnocked();
+        this.lastAttacker = { name: attackerName, weapon, timer: 6.5 };
+        this.elScreenFlash.classList.add('knocked');
+        this.flashAlpha = 0.85;
+        this.elScreenFlash.style.opacity = String(this.flashAlpha);
+      },
+      onKillFeed: (attackerName, victimName, weapon) => {
+        this.pushKillFeed(`${attackerName} ➔ ${victimName} [${WEAPON_SPECS[weapon].name}]`);
+      },
+      onRaceWinner: (_winnerId, winnerName, players) => {
+        this.showMultiplayerWinner(winnerName, players);
+      },
+    });
 
     this.setupEnvironment();
     this.applyTheme(this.theme, false);
@@ -177,6 +250,17 @@ class ShotParkourGame {
     this.onResize();
 
     this.loadLevel(0);
+
+    // Check URL `?room=XXXX` invite link!
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = params.get('room');
+    if (roomParam) {
+      this.elMpCodeInput.value = roomParam.toUpperCase();
+      this.showScreen('mp');
+    } else {
+      this.showScreen('home');
+    }
+
     requestAnimationFrame(this.animate);
   }
 
@@ -191,13 +275,45 @@ class ShotParkourGame {
         }
       }
     } catch {
-      // ignore corrupted storage
+      // ignore
     }
     return ['revolver', 'pistol'];
   }
 
   private saveLoadout(): void {
     localStorage.setItem(LOADOUT_STORAGE_KEY, JSON.stringify(this.weapons.loadout));
+  }
+
+  private showScreen(screen: ActiveMenuScreen): void {
+    this.activeScreen = screen;
+    this.isPlaying = false;
+    this.isVictory = false;
+    this.elHome.classList.toggle('visible', screen === 'home');
+    this.elMenu.classList.toggle('visible', screen === 'solo');
+    this.elMp.classList.toggle('visible', screen === 'mp');
+    this.elVictory.classList.remove('visible');
+
+    if (screen === 'mp') {
+      this.setEffectiveMode('multiplayer');
+    } else if (screen === 'solo') {
+      this.setEffectiveMode(this.soloMode);
+    }
+
+    this.renderAllWeaponGrids();
+    this.renderAllLevelGrids();
+    this.syncMpControls();
+  }
+
+  private setEffectiveMode(mode: GameMode): void {
+    this.gameMode = mode;
+    this.weapons.setMode(mode);
+    this.player.mode = mode;
+
+    const isMp = mode === 'multiplayer';
+    this.elSoloTimerCard.classList.toggle('hidden', isMp);
+    this.elMpRaceCard.classList.toggle('hidden', !isMp);
+    this.updateLevelBadge();
+    this.updatePBDisplay();
   }
 
   private setupEnvironment(): void {
@@ -215,7 +331,6 @@ class ShotParkourGame {
     this.scene.add(this.levelGroup);
     this.scene.add(this.voidDecorGroup);
 
-    // Expansive void starfield
     const starCount = 1400;
     const starPositions = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
@@ -237,7 +352,6 @@ class ShotParkourGame {
     this.starPoints = new THREE.Points(starGeo, starMat);
     this.voidDecorGroup.add(this.starPoints);
 
-    // Distant colossal geometric monoliths floating in the deep void for parallax
     const shardGeo = new THREE.OctahedronGeometry(1, 0);
     this.shardMat = new THREE.MeshStandardMaterial({
       color: 0x151e38,
@@ -285,9 +399,12 @@ class ShotParkourGame {
     localStorage.setItem(THEME_STORAGE_KEY, mode);
     document.body.classList.toggle('light-mode', mode === 'light');
 
-    if (mode === 'light') {
-      this.elBtnTheme.textContent = '🌙';
+    const icon = mode === 'light' ? '🌙' : '☀';
+    document.getElementById('btn-theme')!.textContent = icon;
+    document.getElementById('btn-home-theme')!.textContent = icon;
+    document.getElementById('btn-mp-theme')!.textContent = icon;
 
+    if (mode === 'light') {
       this.scene.background = new THREE.Color(0xeaf2ff);
       this.scene.fog = new THREE.FogExp2(0xeaf2ff, 0.0017);
       this.hemiLight.color.setHex(0xffffff);
@@ -302,8 +419,6 @@ class ShotParkourGame {
       sMat.opacity = 0.35;
       this.shardMat.color.setHex(0xcbe0ff);
     } else {
-      this.elBtnTheme.textContent = '☀';
-
       this.scene.background = new THREE.Color(0x060812);
       this.scene.fog = new THREE.FogExp2(0x060812, 0.0021);
       this.hemiLight.color.setHex(0x8cb4ff);
@@ -326,7 +441,7 @@ class ShotParkourGame {
   }
 
   private getPB(levelId: string): number | null {
-    const raw = localStorage.getItem(`${PB_STORAGE_PREFIX}${this.gameMode}_${levelId}`);
+    const raw = localStorage.getItem(`${PB_STORAGE_PREFIX}${this.soloMode}_${levelId}`);
     if (!raw) return null;
     const val = parseFloat(raw);
     return Number.isFinite(val) ? val : null;
@@ -335,38 +450,44 @@ class ShotParkourGame {
   private savePB(levelId: string, time: number): boolean {
     const current = this.getPB(levelId);
     if (current === null || time < current) {
-      localStorage.setItem(`${PB_STORAGE_PREFIX}${this.gameMode}_${levelId}`, time.toFixed(3));
+      localStorage.setItem(`${PB_STORAGE_PREFIX}${this.soloMode}_${levelId}`, time.toFixed(3));
       return true;
     }
     return false;
   }
 
-  private setGameMode(mode: GameMode): void {
-    this.gameMode = mode;
+  private setSoloMode(mode: 'contest' | 'speed'): void {
+    this.soloMode = mode;
     localStorage.setItem(MODE_STORAGE_KEY, mode);
-    this.weapons.setMode(mode);
-    this.player.mode = mode;
+    this.setEffectiveMode(mode);
     this.syncModeButtons();
-    this.renderLevelCards();
-    this.updateLevelBadge();
-    this.updatePBDisplay();
+    this.renderAllLevelGrids();
     this.restartRun();
   }
 
   private syncModeButtons(): void {
-    const btns = document.querySelectorAll<HTMLButtonElement>('.mode-btn');
-    btns.forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.mode === this.gameMode);
+    document.querySelectorAll<HTMLButtonElement>('.mode-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.mode === this.soloMode);
     });
   }
 
   private updateLevelBadge(): void {
-    const tag = this.gameMode === 'speed' ? 'SPD' : 'CNT';
-    this.elLevelName.textContent = `${this.currentLevel.code} // ${this.currentLevel.name} · ${tag}`;
+    if (this.gameMode === 'multiplayer') {
+      this.elLevelName.textContent = `${this.currentLevel.code} // ${this.currentLevel.name}`;
+      this.elMpRaceStatus.textContent = `CORRIDA · SALA ${this.mp.roomCode || '----'} · ${Math.max(1, this.mp.players.length)}P`;
+    } else {
+      const tag = this.soloMode === 'speed' ? 'SPD' : 'CNT';
+      this.elLevelName.textContent = `${this.currentLevel.code} // ${this.currentLevel.name} · ${tag}`;
+    }
   }
 
-  private renderWeaponCards(): void {
-    this.elWeaponSelect.innerHTML = '';
+  private renderAllWeaponGrids(): void {
+    this.renderWeaponCardsInto(this.elWeaponSelect);
+    this.renderWeaponCardsInto(this.elMpWeaponSelect);
+  }
+
+  private renderWeaponCardsInto(container: HTMLElement): void {
+    container.innerHTML = '';
     const loadout = this.weapons.loadout;
 
     for (const id of WEAPON_ORDER) {
@@ -383,7 +504,7 @@ class ShotParkourGame {
       }
 
       let barsHtml = '';
-      for (let b = 0; b < 4; b++) {
+      for (let b = 0; b < 5; b++) {
         const activeStyle = b < meta.power ? `style="background:${spec.cssColor}"` : '';
         barsHtml += `<span class="w-power-seg" ${activeStyle}></span>`;
       }
@@ -406,7 +527,7 @@ class ShotParkourGame {
         this.toggleWeaponInLoadout(id);
       });
 
-      this.elWeaponSelect.appendChild(card);
+      container.appendChild(card);
     }
   }
 
@@ -430,71 +551,230 @@ class ShotParkourGame {
     this.weapons.setLoadout(current);
     this.weapons.reset();
     this.saveLoadout();
-    this.renderWeaponCards();
+    this.renderAllWeaponGrids();
     this.updateWeaponHUD();
   }
 
-  private renderLevelCards(): void {
-    this.elLevelSelect.innerHTML = '';
+  private renderAllLevelGrids(): void {
+    this.renderLevelCardsInto(this.elLevelSelect, false);
+    this.renderLevelCardsInto(this.elMpLevelSelect, true);
+  }
+
+  private renderLevelCardsInto(container: HTMLElement, isMpGrid: boolean): void {
+    container.innerHTML = '';
+    const canPick = !isMpGrid || !this.mp.isConnected || this.mp.isHost;
+
     LEVELS.forEach((lvl, idx) => {
       const pb = this.getPB(lvl.id);
       const hasMoving = lvl.blocks.some((b) => b.motion);
       const card = document.createElement('div');
-      card.className = 'level-card' + (idx === this.currentLevelIndex ? ' selected' : '');
+      card.className =
+        'level-card' +
+        (idx === this.currentLevelIndex ? ' selected' : '') +
+        (!canPick ? ' readonly' : '');
+
+      const footerInfo = isMpGrid
+        ? 'CORRIDA PVP'
+        : pb !== null
+          ? `PB ${pb.toFixed(2)}s`
+          : `S < ${lvl.medals.gold.toFixed(1)}s`;
+
       card.innerHTML = `
         <div class="lvl-top">
           <span class="lvl-num">${lvl.code}</span>
           ${hasMoving ? '<span class="lvl-mov-dot" title="Plataformas móveis"></span>' : ''}
         </div>
         <div class="lvl-name">${lvl.name}</div>
-        <div class="lvl-pb ${pb !== null ? 'has-pb' : ''}">${pb !== null ? `PB ${pb.toFixed(2)}s` : `S < ${lvl.medals.gold.toFixed(1)}s`}</div>
+        <div class="lvl-pb ${!isMpGrid && pb !== null ? 'has-pb' : ''}">${footerInfo}</div>
       `;
-      card.addEventListener('click', () => {
-        this.loadLevel(idx);
-        this.renderLevelCards();
-      });
-      this.elLevelSelect.appendChild(card);
+
+      if (canPick) {
+        card.addEventListener('click', () => {
+          this.loadLevel(idx);
+          if (isMpGrid && this.mp.isConnected && this.mp.isHost) {
+            this.mp.hostSetLevel(idx);
+          }
+          this.renderAllLevelGrids();
+        });
+      }
+      container.appendChild(card);
     });
+  }
+
+  private renderMpRoster(players: MpPlayerInfo[]): void {
+    this.elMpRoster.innerHTML = '';
+    for (const p of players) {
+      const chip = document.createElement('div');
+      chip.className = 'mp-player-chip';
+      chip.style.borderColor = p.color;
+      chip.innerHTML = `
+        <span class="mp-chip-dot" style="background:${p.color}"></span>
+        <span>${p.name}${p.isHost ? ' [HOST]' : ''}</span>
+        <span class="mp-chip-wins">🏆 ${p.wins}</span>
+      `;
+      this.elMpRoster.appendChild(chip);
+    }
+  }
+
+  private syncMpControls(): void {
+    this.elBtnMpCopy.classList.toggle('hidden', !this.mp.isConnected);
+    if (!this.mp.isConnected) {
+      this.elBtnMpStart.disabled = true;
+      this.elBtnMpStart.textContent = 'CRIE OU ENTRE NUMA SALA';
+    } else if (this.mp.isHost) {
+      this.elBtnMpStart.disabled = false;
+      this.elBtnMpStart.textContent = `▶ INICIAR CORRIDA (${this.mp.players.length}P)`;
+    } else {
+      this.elBtnMpStart.disabled = true;
+      this.elBtnMpStart.textContent = 'AGUARDANDO O HOST INICIAR...';
+    }
   }
 
   private setupUI(): void {
     this.syncModeButtons();
-    this.renderWeaponCards();
-    this.renderLevelCards();
+    this.renderAllWeaponGrids();
+    this.renderAllLevelGrids();
 
+    // Home screen navigation
+    document.getElementById('btn-go-solo')!.addEventListener('click', () => {
+      this.audio.unlock();
+      this.mp.disconnect();
+      this.showScreen('solo');
+    });
+
+    document.getElementById('btn-go-mp')!.addEventListener('click', () => {
+      this.audio.unlock();
+      this.showScreen('mp');
+    });
+
+    document.getElementById('btn-solo-back')!.addEventListener('click', () => {
+      this.showScreen('home');
+    });
+
+    document.getElementById('btn-mp-back')!.addEventListener('click', () => {
+      this.mp.disconnect();
+      this.elMpRoster.innerHTML = '';
+      this.elMpNetStatus.textContent = 'DESCONECTADO';
+      this.showScreen('home');
+    });
+
+    // Theme toggles
+    const onTheme = () => this.toggleTheme();
+    document.getElementById('btn-theme')!.addEventListener('click', onTheme);
+    document.getElementById('btn-home-theme')!.addEventListener('click', onTheme);
+    document.getElementById('btn-mp-theme')!.addEventListener('click', onTheme);
+
+    // Solo mode switch
     document.querySelectorAll<HTMLButtonElement>('.mode-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const m = btn.dataset.mode as GameMode;
+        const m = btn.dataset.mode;
         if (m === 'speed' || m === 'contest') {
-          this.setGameMode(m);
+          this.setSoloMode(m);
         }
       });
     });
 
-    this.elBtnTheme.addEventListener('click', () => {
-      this.toggleTheme();
-    });
-
+    // Solo Play
     document.getElementById('btn-play')!.addEventListener('click', () => {
-      this.lockPointerAndStart();
-    });
-
-    document.getElementById('btn-retry')!.addEventListener('click', () => {
+      this.mpSpawnOffsetX = 0;
       this.restartRun();
       this.lockPointerAndStart();
     });
 
+    // Multiplayer Lobby buttons
+    document.getElementById('btn-mp-host')!.addEventListener('click', () => {
+      this.audio.unlock();
+      const nick = this.elMpNameInput.value.trim() || 'HOST';
+      localStorage.setItem(NICK_STORAGE_KEY, nick);
+      this.mp.hostRoom(nick, this.currentLevelIndex);
+    });
+
+    document.getElementById('btn-mp-join')!.addEventListener('click', () => {
+      this.audio.unlock();
+      const nick = this.elMpNameInput.value.trim() || 'PLAYER';
+      localStorage.setItem(NICK_STORAGE_KEY, nick);
+      this.mp.joinRoom(nick, this.elMpCodeInput.value);
+    });
+
+    this.elBtnMpCopy.addEventListener('click', () => {
+      const url = `${window.location.origin}${window.location.pathname}?room=${this.mp.roomCode}`;
+      void navigator.clipboard?.writeText(url);
+      this.elBtnMpCopy.textContent = 'COPIADO!';
+      setTimeout(() => {
+        this.elBtnMpCopy.textContent = 'COPIAR LINK';
+      }, 1500);
+    });
+
+    this.elBtnMpStart.addEventListener('click', () => {
+      if (this.mp.isHost) {
+        this.mp.hostStartRace(this.currentLevelIndex);
+      }
+    });
+
+    // Victory screen buttons
+    document.getElementById('btn-vic-lobby')!.addEventListener('click', () => {
+      this.showScreen(this.gameMode === 'multiplayer' ? 'mp' : 'solo');
+    });
+
+    document.getElementById('btn-retry')!.addEventListener('click', () => {
+      if (this.gameMode === 'multiplayer') {
+        if (this.mp.isHost) {
+          this.mp.hostStartRace(this.currentLevelIndex);
+        }
+      } else {
+        this.restartRun();
+        this.lockPointerAndStart();
+      }
+    });
+
     document.getElementById('btn-next')!.addEventListener('click', () => {
       const nextIdx = (this.currentLevelIndex + 1) % LEVELS.length;
-      this.loadLevel(nextIdx);
-      this.lockPointerAndStart();
+      if (this.gameMode === 'multiplayer') {
+        if (this.mp.isHost) {
+          this.mp.hostStartRace(nextIdx);
+        }
+      } else {
+        this.loadLevel(nextIdx);
+        this.lockPointerAndStart();
+      }
     });
+  }
+
+  private startMultiplayerRaceLocally(
+    levelIdx: number,
+    spawnSlot: number,
+    totalPlayers: number
+  ): void {
+    this.setEffectiveMode('multiplayer');
+    // Spread players side-by-side across the start deck!
+    const spacing = 1.65;
+    this.mpSpawnOffsetX = (spawnSlot - (totalPlayers - 1) * 0.5) * spacing;
+
+    this.loadLevel(levelIdx);
+    this.countdownTimer = 2.6;
+    this.lastCountdownInt = 4;
+    this.player.freezeControls = true;
+    this.elCountdown.classList.remove('hidden');
+    this.updateLevelBadge();
+    this.lockPointerAndStart();
+  }
+
+  private pushKillFeed(text: string): void {
+    const item = document.createElement('div');
+    item.className = 'kf-item';
+    item.textContent = `⚡ ${text}`;
+    this.elKillfeed.appendChild(item);
+    setTimeout(() => {
+      item.remove();
+    }, 4500);
   }
 
   private lockPointerAndStart(): void {
     this.audio.unlock();
+    this.elHome.classList.remove('visible');
     this.elVictory.classList.remove('visible');
     this.elMenu.classList.remove('visible');
+    this.elMp.classList.remove('visible');
     this.isVictory = false;
     this.isPlaying = true;
     void this.renderer.domElement.requestPointerLock?.();
@@ -508,11 +788,19 @@ class ShotParkourGame {
       if (!locked && !this.isVictory) {
         this.isPlaying = false;
         this.weapons.isTriggerHeld = false;
-        this.renderWeaponCards();
-        this.renderLevelCards();
-        this.elMenu.classList.add('visible');
+        this.weapons.isScoped = false;
+        this.elSniperScope.classList.remove('active');
+        this.renderAllWeaponGrids();
+        this.renderAllLevelGrids();
+        if (this.gameMode === 'multiplayer') {
+          this.elMp.classList.add('visible');
+        } else {
+          this.elMenu.classList.add('visible');
+        }
       } else if (locked) {
+        this.elHome.classList.remove('visible');
         this.elMenu.classList.remove('visible');
+        this.elMp.classList.remove('visible');
         this.elVictory.classList.remove('visible');
         this.isPlaying = true;
       }
@@ -521,14 +809,19 @@ class ShotParkourGame {
     window.addEventListener('mousemove', (e) => {
       if (!this.isPlaying || this.isVictory) return;
       if (document.pointerLockElement !== this.renderer.domElement) return;
-      this.player.addMouseLook(e.movementX, e.movementY);
+      const sens = this.weapons.isScoped ? 0.00085 : 0.0021;
+      this.player.addMouseLook(e.movementX, e.movementY, sens);
     });
 
     window.addEventListener('mousedown', (e) => {
       if (this.isVictory) return;
 
       if (!this.isPlaying) {
-        if (!this.elMenu.classList.contains('visible')) {
+        const anyOverlayOpen =
+          this.elHome.classList.contains('visible') ||
+          this.elMenu.classList.contains('visible') ||
+          this.elMp.classList.contains('visible');
+        if (!anyOverlayOpen) {
           this.lockPointerAndStart();
         }
         return;
@@ -536,13 +829,30 @@ class ShotParkourGame {
 
       if (e.button === 0) {
         this.weapons.isTriggerHeld = true;
-        if (this.weapons.fireOnce(this.player, this.camera, this.obbBlocks, this.audio)) {
-          this.updateWeaponHUD();
+        const targets = this.gameMode === 'multiplayer' ? this.mp.getRemoteTargets() : [];
+        const outcome = this.weapons.fireOnce(
+          this.player,
+          this.camera,
+          this.obbBlocks,
+          this.audio,
+          targets
+        );
+        if (outcome.fired) {
+          this.handleFireOutcome(outcome);
         }
       } else if (e.button === 2) {
-        if (this.weapons.switchLoadoutSlot()) {
+        // If solo Sniper (1 weapon equipped), RMB toggles Scope; otherwise RMB quick-swaps weapon!
+        if (this.weapons.loadout.length === 1 && this.weapons.currentWeapon === 'sniper') {
+          const scoped = this.weapons.toggleScope();
+          this.elSniperScope.classList.toggle('active', scoped);
+        } else if (this.weapons.switchLoadoutSlot()) {
+          this.elSniperScope.classList.remove('active');
           this.updateWeaponHUD();
         }
+      } else if (e.button === 1) {
+        e.preventDefault();
+        const scoped = this.weapons.toggleScope();
+        this.elSniperScope.classList.toggle('active', scoped);
       }
     });
 
@@ -558,21 +868,35 @@ class ShotParkourGame {
       if (!this.isPlaying || this.isVictory) return;
       if (Math.abs(e.deltaY) > 0) {
         if (this.weapons.switchLoadoutSlot()) {
+          this.elSniperScope.classList.remove('active');
           this.updateWeaponHUD();
         }
       }
     });
 
     window.addEventListener('keydown', (e) => {
+      // Do not intercept typing inside Multiplayer nickname / room code inputs!
+      if (document.activeElement?.tagName === 'INPUT') {
+        return;
+      }
+
       if (e.code === 'KeyT') {
         this.toggleTheme();
         return;
       }
 
       if (e.code === 'KeyR') {
-        this.restartRun();
-        if (!this.isPlaying) {
-          this.lockPointerAndStart();
+        if (this.gameMode === 'multiplayer') {
+          if (this.isVictory && this.mp.isHost) {
+            this.mp.hostStartRace(this.currentLevelIndex);
+          } else if (!this.isVictory && this.player.ballisticLockTimer <= 0 && !this.player.freezeControls) {
+            this.respawnPlayerAtStart();
+          }
+        } else {
+          this.restartRun();
+          if (!this.isPlaying && this.activeScreen === 'solo') {
+            this.lockPointerAndStart();
+          }
         }
         return;
       }
@@ -580,8 +904,14 @@ class ShotParkourGame {
       if (this.isVictory && (e.code === 'Space' || e.code === 'Enter')) {
         e.preventDefault();
         const nextIdx = (this.currentLevelIndex + 1) % LEVELS.length;
-        this.loadLevel(nextIdx);
-        this.lockPointerAndStart();
+        if (this.gameMode === 'multiplayer') {
+          if (this.mp.isHost) {
+            this.mp.hostStartRace(nextIdx);
+          }
+        } else {
+          this.loadLevel(nextIdx);
+          this.lockPointerAndStart();
+        }
         return;
       }
 
@@ -609,19 +939,36 @@ class ShotParkourGame {
           break;
         case 'Space':
           e.preventDefault();
-          if (this.isPlaying && !this.isVictory) {
+          if (this.isPlaying && !this.isVictory && !this.player.freezeControls) {
             this.player.queueJump();
           }
           break;
         case 'Digit1':
-          if (this.weapons.switchLoadoutSlot(0)) this.updateWeaponHUD();
+          if (this.weapons.switchLoadoutSlot(0)) {
+            this.elSniperScope.classList.remove('active');
+            this.updateWeaponHUD();
+          }
           break;
         case 'Digit2':
-          if (this.weapons.switchLoadoutSlot(1)) this.updateWeaponHUD();
+          if (this.weapons.switchLoadoutSlot(1)) {
+            this.elSniperScope.classList.remove('active');
+            this.updateWeaponHUD();
+          }
           break;
         case 'KeyQ':
-          if (this.weapons.switchLoadoutSlot()) this.updateWeaponHUD();
+          if (this.weapons.switchLoadoutSlot()) {
+            this.elSniperScope.classList.remove('active');
+            this.updateWeaponHUD();
+          }
           break;
+        case 'KeyE':
+        case 'KeyZ': {
+          if (this.isPlaying && !this.isVictory) {
+            const scoped = this.weapons.toggleScope();
+            this.elSniperScope.classList.toggle('active', scoped);
+          }
+          break;
+        }
       }
     });
 
@@ -650,6 +997,35 @@ class ShotParkourGame {
           break;
       }
     });
+  }
+
+  private handleFireOutcome(outcome: FireOutcome): void {
+    this.elSniperScope.classList.toggle('active', this.weapons.isScoped);
+    this.updateWeaponHUD();
+
+    if (this.gameMode === 'multiplayer' && this.mp.isConnected) {
+      this.mp.broadcastShot(outcome.traces);
+
+      if (outcome.playerHits.length > 0) {
+        const spec = WEAPON_SPECS[this.weapons.currentWeapon];
+        // Aggregate pellet hits per target (so Shotgun point-blank stacks all hitting pellets!)
+        const impulseByTarget = new Map<string, THREE.Vector3>();
+        for (const hit of outcome.playerHits) {
+          const cur = impulseByTarget.get(hit.targetId) ?? new THREE.Vector3();
+          cur.addScaledVector(hit.direction, spec.enemyKnockback);
+          cur.y += spec.enemyPopUp;
+          impulseByTarget.set(hit.targetId, cur);
+        }
+
+        impulseByTarget.forEach((imp, targetId) => {
+          this.mp.sendKnockback(targetId, imp, spec.enemyStunSec, spec.id);
+        });
+
+        this.audio.playHitConfirm();
+        this.hitmarkerTimer = 0.22;
+        this.elHitmarker.classList.add('active');
+      }
+    }
   }
 
   private getBlockPalette(kind: BlockKind, isMoving: boolean): { fill: number; edge: number } {
@@ -737,7 +1113,6 @@ class ShotParkourGame {
       });
       mesh.add(new THREE.LineSegments(trimEdges, trimMat));
 
-      // Extra glowing thruster core on moving platforms so they stand out at 120m+
       if (hasMotion) {
         const coreBand = new THREE.Mesh(
           new THREE.BoxGeometry(
@@ -754,7 +1129,6 @@ class ShotParkourGame {
       this.levelGroup.add(mesh);
       this.blockMeshes.push(mesh);
 
-      // Draw 3D laser trajectory rail & endpoint markers for linearly moving blocks!
       if (block.motion?.offset) {
         const off = new THREE.Vector3(...block.motion.offset);
         const pA = block.basePos.clone().sub(off);
@@ -776,7 +1150,6 @@ class ShotParkourGame {
       }
     }
 
-    // Rotating low-poly Goal Portal + tall 160m beacon beam visible from 500m away!
     this.goalPortalGroup = new THREE.Group();
     this.goalPortalGroup.position.set(...this.currentLevel.goalPos);
 
@@ -839,17 +1212,31 @@ class ShotParkourGame {
       pb !== null ? `PB ${pb.toFixed(3)}` : `S < ${this.currentLevel.medals.gold.toFixed(1)}`;
   }
 
+  private respawnPlayerAtStart(): void {
+    const sp: [number, number, number] = [
+      this.currentLevel.spawnPos[0] + this.mpSpawnOffsetX,
+      this.currentLevel.spawnPos[1],
+      this.currentLevel.spawnPos[2],
+    ];
+    this.player.reset(sp, this.currentLevel.spawnYawDeg);
+    this.weapons.reset();
+    this.elSniperScope.classList.remove('active');
+    this.lastAttacker = null;
+    this.updateWeaponHUD();
+  }
+
   public restartRun(): void {
     this.isVictory = false;
     this.elVictory.classList.remove('visible');
+    this.elCountdown.classList.add('hidden');
+    this.countdownTimer = 0;
+    this.player.freezeControls = false;
     this.stageTime = 0;
     this.runTimer = 0;
     updateOBBBlocksMotion(this.obbBlocks, 0);
     this.syncBlockMeshes();
-    this.player.reset(this.currentLevel.spawnPos, this.currentLevel.spawnYawDeg);
-    this.weapons.reset();
+    this.respawnPlayerAtStart();
     this.syncCamera(0.016);
-    this.updateWeaponHUD();
     this.elTimer.textContent = '00.000';
   }
 
@@ -858,7 +1245,8 @@ class ShotParkourGame {
     this.elReloadRing.classList.remove('pulse');
     void this.elReloadRing.offsetWidth;
     this.elReloadRing.classList.add('pulse');
-    this.flashAlpha = 0.45;
+    this.elScreenFlash.classList.remove('knocked');
+    this.flashAlpha = 0.42;
     this.elScreenFlash.style.opacity = String(this.flashAlpha);
     this.updateWeaponHUD();
   }
@@ -887,10 +1275,12 @@ class ShotParkourGame {
     }
   }
 
-  private completeLevel(): void {
+  private completeSoloLevel(): void {
     this.isVictory = true;
     this.isPlaying = false;
     this.weapons.isTriggerHeld = false;
+    this.weapons.isScoped = false;
+    this.elSniperScope.classList.remove('active');
     this.audio.playVictory();
     this.audio.updateWind(0);
     document.exitPointerLock?.();
@@ -901,6 +1291,7 @@ class ShotParkourGame {
 
     const medals = this.currentLevel.medals;
     const elMedal = document.getElementById('vic-medal')!;
+    elMedal.classList.remove('hidden');
     elMedal.className = 'medal';
     if (finalTime <= medals.gold) {
       elMedal.textContent = 'S';
@@ -916,17 +1307,59 @@ class ShotParkourGame {
       elMedal.classList.add('clear');
     }
 
-    const modeTag = this.gameMode === 'speed' ? 'SPD' : 'CNT';
-    document.getElementById('vic-title')!.textContent = `${this.currentLevel.code} // ${this.currentLevel.name} · ${modeTag}`;
+    const modeTag = this.soloMode === 'speed' ? 'SPD' : 'CNT';
+    document.getElementById('vic-title')!.textContent =
+      `${this.currentLevel.code} // ${this.currentLevel.name} · ${modeTag}`;
     document.getElementById('vic-time')!.textContent = `${finalTime.toFixed(3)}s`;
     document.getElementById('vic-pb-note')!.textContent = isNewPB
       ? 'NEW PB'
       : `PB ${(this.getPB(this.currentLevel.id) ?? finalTime).toFixed(3)}s`;
+    document.getElementById('vic-mp-board')!.classList.add('hidden');
 
+    (document.getElementById('btn-retry') as HTMLButtonElement).disabled = false;
+    const btnNext = document.getElementById('btn-next') as HTMLButtonElement;
+    btnNext.disabled = false;
     const isLast = this.currentLevelIndex === LEVELS.length - 1;
-    document.getElementById('btn-next')!.innerHTML = isLast
-      ? '<kbd>SPACE</kbd> 01'
-      : '<kbd>SPACE</kbd> →';
+    btnNext.innerHTML = isLast ? '<kbd>SPACE</kbd> 01' : '<kbd>SPACE</kbd> PRÓXIMA →';
+
+    this.elVictory.classList.add('visible');
+  }
+
+  private showMultiplayerWinner(winnerName: string, players: MpPlayerInfo[]): void {
+    this.isVictory = true;
+    this.isPlaying = false;
+    this.weapons.isTriggerHeld = false;
+    this.weapons.isScoped = false;
+    this.elSniperScope.classList.remove('active');
+    this.elCountdown.classList.add('hidden');
+    this.audio.playVictory();
+    this.audio.updateWind(0);
+    document.exitPointerLock?.();
+
+    document.getElementById('vic-title')!.textContent =
+      `CORRIDA // ${this.currentLevel.code} ${this.currentLevel.name}`;
+    document.getElementById('vic-time')!.textContent = `🏆 ${winnerName}`;
+    document.getElementById('vic-medal')!.classList.add('hidden');
+    document.getElementById('vic-pb-note')!.textContent = 'CHEGOU AO PORTAL PRIMEIRO!';
+
+    const board = document.getElementById('vic-mp-board')!;
+    board.classList.remove('hidden');
+    board.innerHTML = '';
+    const sorted = [...players].sort((a, b) => b.wins - a.wins);
+    sorted.forEach((p, idx) => {
+      const row = document.createElement('div');
+      row.className = 'mp-board-row';
+      row.style.borderLeft = `4px solid ${p.color}`;
+      row.innerHTML = `<span>#${idx + 1} ${p.name}</span><span>🏆 ${p.wins}</span>`;
+      board.appendChild(row);
+    });
+
+    const btnRetry = document.getElementById('btn-retry') as HTMLButtonElement;
+    const btnNext = document.getElementById('btn-next') as HTMLButtonElement;
+    btnRetry.disabled = !this.mp.isHost;
+    btnNext.disabled = !this.mp.isHost;
+    btnRetry.innerHTML = this.mp.isHost ? '<kbd>R</kbd> REVANCHE' : 'AGUARDANDO HOST';
+    btnNext.innerHTML = '<kbd>SPACE</kbd> PRÓXIMO MAPA →';
 
     this.elVictory.classList.add('visible');
   }
@@ -942,8 +1375,10 @@ class ShotParkourGame {
     this.camera.rotation.z = this.player.cameraRoll;
 
     const speed = this.player.vel.length();
-    const targetFov = THREE.MathUtils.clamp(80 + Math.max(0, speed - 10) * 0.82, 80, 112);
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-10 * dt));
+    const targetFov = this.weapons.isScoped
+      ? 32
+      : THREE.MathUtils.clamp(80 + Math.max(0, speed - 10) * 0.82, 80, 114);
+    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-12 * dt));
     this.camera.updateProjectionMatrix();
   }
 
@@ -951,6 +1386,8 @@ class ShotParkourGame {
     const w = this.speedCanvas.width;
     const h = this.speedCanvas.height;
     this.speedCtx.clearRect(0, 0, w, h);
+
+    if (this.weapons.isScoped) return;
 
     const intensity = THREE.MathUtils.clamp((speed - 15) / 24, 0, 1);
     if (intensity <= 0.02) return;
@@ -1007,9 +1444,46 @@ class ShotParkourGame {
       this.goalPortalGroup.children[2].position.y = Math.sin(now * 0.004) * 0.35;
     }
 
-    if (this.isPlaying && !this.isVictory) {
+    // Multiplayer race countdown (3.. 2.. 1.. VAI!)
+    if (this.countdownTimer > 0) {
+      this.countdownTimer -= dt;
+      if (this.countdownTimer > 0.35) {
+        const num = Math.ceil(this.countdownTimer - 0.35);
+        if (num !== this.lastCountdownInt) {
+          this.lastCountdownInt = num;
+          this.elCountdown.textContent = String(num);
+          this.audio.playCountdownBeep(false);
+        }
+      } else if (this.countdownTimer > 0) {
+        if (this.lastCountdownInt !== 0) {
+          this.lastCountdownInt = 0;
+          this.elCountdown.textContent = 'VAI!';
+          this.player.freezeControls = false;
+          this.audio.playCountdownBeep(true);
+        }
+      } else {
+        this.countdownTimer = 0;
+        this.player.freezeControls = false;
+        this.elCountdown.classList.add('hidden');
+      }
+    }
+
+    if (this.lastAttacker) {
+      this.lastAttacker.timer -= dt;
+      if (this.lastAttacker.timer <= 0) {
+        this.lastAttacker = null;
+      }
+    }
+
+    const runSimulation =
+      (this.isPlaying && !this.isVictory) ||
+      (this.gameMode === 'multiplayer' && this.mp.isConnected && this.mp.phase === 'racing' && !this.isVictory);
+
+    if (runSimulation) {
       const startStageTime = this.stageTime;
-      this.stageTime += dt;
+      if (!this.player.freezeControls) {
+        this.stageTime += dt;
+      }
 
       this.player.update(
         dt,
@@ -1032,24 +1506,47 @@ class ShotParkourGame {
 
       this.syncBlockMeshes();
 
-      if (this.player.hasMovedOrShot) {
+      if (this.gameMode !== 'multiplayer' && this.player.hasMovedOrShot) {
         this.runTimer += dt;
         this.elTimer.textContent = this.runTimer.toFixed(3).padStart(6, '0');
       }
 
       this.syncCamera(dt);
 
-      this.weapons.update(dt, this.player, this.camera, this.obbBlocks, this.audio, () => {
-        this.updateWeaponHUD();
-      });
+      const remoteTargets = this.gameMode === 'multiplayer' ? this.mp.getRemoteTargets() : [];
+      this.weapons.update(
+        dt,
+        this.player,
+        this.camera,
+        this.obbBlocks,
+        this.audio,
+        remoteTargets,
+        (outcome) => {
+          this.handleFireOutcome(outcome);
+        }
+      );
 
+      // Void fall -> back to start!
       if (this.player.pos.y < this.currentLevel.voidY) {
-        this.restartRun();
+        if (this.gameMode === 'multiplayer') {
+          if (this.lastAttacker) {
+            this.mp.reportVoidKO(this.lastAttacker.name, this.lastAttacker.weapon);
+          }
+          // Multiplayer: ONLY reset the fallen player back to start (moving blocks & rivals keep racing!)
+          this.respawnPlayerAtStart();
+        } else {
+          this.restartRun();
+        }
       }
 
+      // Check Goal Portal
       const goalVec = new THREE.Vector3(...this.currentLevel.goalPos);
       if (this.player.pos.distanceTo(goalVec) <= this.currentLevel.goalRadius + 0.65) {
-        this.completeLevel();
+        if (this.gameMode === 'multiplayer') {
+          this.mp.notifyLocalGoalReached();
+        } else {
+          this.completeSoloLevel();
+        }
       }
 
       const speedMs = this.player.vel.length();
@@ -1077,10 +1574,29 @@ class ShotParkourGame {
       this.audio.updateWind(0);
     }
 
+    // Sync P2P Multiplayer avatars & packets even while menu is open during an active race!
+    if (this.gameMode === 'multiplayer' && this.mp.isConnected) {
+      this.mp.update(
+        dt,
+        this.player.pos,
+        this.player.vel,
+        this.player.yaw,
+        this.player.pitch,
+        this.weapons.currentWeapon,
+        this.player.isSliding
+      );
+    }
+
     if (this.reloadPopTimer > 0) {
       this.reloadPopTimer -= dt;
       if (this.reloadPopTimer <= 0) {
         this.elReloadRing.classList.remove('pulse');
+      }
+    }
+    if (this.hitmarkerTimer > 0) {
+      this.hitmarkerTimer -= dt;
+      if (this.hitmarkerTimer <= 0) {
+        this.elHitmarker.classList.remove('active');
       }
     }
     if (this.flashAlpha > 0) {
@@ -1095,4 +1611,4 @@ class ShotParkourGame {
   };
 }
 
-new ShotParkourGame();
+new VoidkickGame();

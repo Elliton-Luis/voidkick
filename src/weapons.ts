@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SynthAudio } from './audio';
 import { raycastOBBBlocks } from './physics';
 import { PlayerController } from './player';
-import { GameMode, OBBBlock, WeaponId } from './types';
+import { GameMode, OBBBlock, PlayerHitResult, RemotePlayerTarget, WeaponId } from './types';
 
 export interface WeaponSpec {
   id: WeaponId;
@@ -11,11 +11,18 @@ export interface WeaponSpec {
   ammoLabel: string;
   powerLabel: string;
   maxAmmo: number;
-  /** Fraction of the shared 1.0 flight charge consumed per shot */
   chargeCost: number;
   cooldown: number;
   recoilImpulse: number;
   fallSaveFactor: number;
+  /** Uncontrollable ballistic flight duration on self-recoil (Sniper = acerta ou morre!) */
+  ballisticLockSec: number;
+  /** Knockback velocity applied to enemy players per hit pellet in Multiplayer */
+  enemyKnockback: number;
+  enemyPopUp: number;
+  enemyStunSec: number;
+  /** Drains ALL weapons to 0 on fire regardless of mode */
+  drainsAllOnFire?: boolean;
   pellets: number;
   spread: number;
   cameraKick: number;
@@ -24,13 +31,36 @@ export interface WeaponSpec {
   automatic: boolean;
 }
 
-export const WEAPON_ORDER: WeaponId[] = ['revolver', 'shotgun', 'pistol', 'smg'];
+export const WEAPON_ORDER: WeaponId[] = ['sniper', 'revolver', 'shotgun', 'pistol', 'smg'];
 
 export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
+  sniper: {
+    id: 'sniper',
+    name: 'SNIPER',
+    shortDesc: 'Risco final: zera todas as armas e lança sem freio aéreo. Acerta ou morre!',
+    ammoLabel: '1 TIRO',
+    powerLabel: 'CAOS TOTAL',
+    maxAmmo: 1,
+    chargeCost: 1.0,
+    cooldown: 0.55,
+    recoilImpulse: 43.5,
+    fallSaveFactor: 0.96,
+    ballisticLockSec: 30, // effectively "until you touch a block" (cleared on landing)
+    enemyKnockback: 58.0,
+    enemyPopUp: 11.5,
+    enemyStunSec: 1.15,
+    drainsAllOnFire: true,
+    pellets: 1,
+    spread: 0.0,
+    cameraKick: 0.145,
+    color: 0xd946ef,
+    cssColor: '#d946ef',
+    automatic: false,
+  },
   revolver: {
     id: 'revolver',
     name: 'REVÓLVER',
-    shortDesc: 'Usa 100% da carga num único coice explosivo. Exige tocar num bloco para recarregar.',
+    shortDesc: '1 tiro com coice brutal. Exige tocar num bloco para recarregar.',
     ammoLabel: '1 TIRO',
     powerLabel: 'FORÇA MÁXIMA',
     maxAmmo: 1,
@@ -38,6 +68,10 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     cooldown: 0.34,
     recoilImpulse: 19.8,
     fallSaveFactor: 0.86,
+    ballisticLockSec: 0,
+    enemyKnockback: 31.0,
+    enemyPopUp: 7.5,
+    enemyStunSec: 0.45,
     pellets: 1,
     spread: 0.0,
     cameraKick: 0.088,
@@ -48,7 +82,7 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
   shotgun: {
     id: 'shotgun',
     name: 'SHOTGUN',
-    shortDesc: '2 cartuchos fortes (50% de carga cada). Ótima pura ou combinada com outra arma.',
+    shortDesc: '2 cartuchos fortes para saltos duplos e empurrões à queima-roupa.',
     ammoLabel: '2 TIROS',
     powerLabel: 'FORÇA ALTA',
     maxAmmo: 2,
@@ -56,6 +90,10 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     cooldown: 0.24,
     recoilImpulse: 11.2,
     fallSaveFactor: 0.72,
+    ballisticLockSec: 0,
+    enemyKnockback: 6.8, // x7 pellets = 47.6 point-blank!
+    enemyPopUp: 1.6,
+    enemyStunSec: 0.35,
     pellets: 7,
     spread: 0.085,
     cameraKick: 0.052,
@@ -66,7 +104,7 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
   pistol: {
     id: 'pistol',
     name: 'PISTOLA',
-    shortDesc: '10 tiros ágeis com ótimo impulso para salvar quedas e encadear saltos.',
+    shortDesc: '10 tiros ágeis com ótimo impulso para salvar quedas e sabotar amigos.',
     ammoLabel: '10 TIROS',
     powerLabel: 'IMPULSO MÉDIO',
     maxAmmo: 10,
@@ -74,6 +112,10 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     cooldown: 0.085,
     recoilImpulse: 4.8,
     fallSaveFactor: 0.48,
+    ballisticLockSec: 0,
+    enemyKnockback: 10.5,
+    enemyPopUp: 4.2,
+    enemyStunSec: 0.2,
     pellets: 1,
     spread: 0.008,
     cameraKick: 0.022,
@@ -84,7 +126,7 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
   smg: {
     id: 'smg',
     name: 'PULSE SMG',
-    shortDesc: '16 pulsos rápidos para curvar no ar. Compartilha a carga de voo com a outra arma!',
+    shortDesc: '16 pulsos rápidos para curvar no ar e varrer rivais das plataformas.',
     ammoLabel: '16 TIROS',
     powerLabel: 'CONTROLE AÉREO',
     maxAmmo: 16,
@@ -92,6 +134,10 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     cooldown: 0.075,
     recoilImpulse: 1.15,
     fallSaveFactor: 0.08,
+    ballisticLockSec: 0,
+    enemyKnockback: 5.2,
+    enemyPopUp: 2.0,
+    enemyStunSec: 0.12,
     pellets: 1,
     spread: 0.018,
     cameraKick: 0.011,
@@ -100,6 +146,18 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     automatic: true,
   },
 };
+
+export interface ShotTraceEvent {
+  start: [number, number, number];
+  end: [number, number, number];
+  weapon: WeaponId;
+}
+
+export interface FireOutcome {
+  fired: boolean;
+  traces: ShotTraceEvent[];
+  playerHits: PlayerHitResult[];
+}
 
 interface ActiveTracer {
   mesh: THREE.Mesh;
@@ -115,16 +173,64 @@ interface ActiveSpark {
 
 const CHARGE_EPS = 0.0005;
 
+/**
+ * Ray vs vertical player cylinder/sphere-capsule hit test (generous 0.72m radius for fast mid-air PvP).
+ */
+function raycastRemotePlayers(
+  origin: THREE.Vector3,
+  dir: THREE.Vector3,
+  maxDist: number,
+  targets: RemotePlayerTarget[]
+): PlayerHitResult | null {
+  let best: PlayerHitResult | null = null;
+  let bestDist = maxDist;
+  const hitRadius = 0.72;
+  const halfHeight = 0.98;
+
+  for (const t of targets) {
+    // Closest point on ray to target center
+    const toTargetX = t.pos.x - origin.x;
+    const toTargetY = t.pos.y - origin.y;
+    const toTargetZ = t.pos.z - origin.z;
+
+    const proj = toTargetX * dir.x + toTargetY * dir.y + toTargetZ * dir.z;
+    if (proj < 0.2 || proj > bestDist) continue;
+
+    // Check horizontal distance & vertical body extent along ray neighborhood
+    const px = origin.x + dir.x * proj;
+    const py = origin.y + dir.y * proj;
+    const pz = origin.z + dir.z * proj;
+
+    const clampedY = THREE.MathUtils.clamp(py, t.pos.y - halfHeight, t.pos.y + halfHeight);
+    const dx = px - t.pos.x;
+    const dy = py - clampedY;
+    const dz = pz - t.pos.z;
+    const distSq = dx * dx + dy * dy + dz * dz;
+
+    if (distSq <= hitRadius * hitRadius) {
+      bestDist = proj;
+      best = {
+        targetId: t.id,
+        point: new THREE.Vector3(px, py, pz),
+        direction: dir.clone(),
+        distance: proj,
+      };
+    }
+  }
+
+  return best;
+}
+
 export class WeaponSystem {
   public loadout: WeaponId[] = ['revolver', 'pistol'];
   public currentWeapon: WeaponId = 'revolver';
   public mode: GameMode = 'contest';
+  public isScoped = false;
 
-  /** CONTEST mode: shared flight propulsion energy (0.0 to 1.0) */
   public charge = 1.0;
 
-  /** SPEED mode: independent full magazines per weapon */
   public independentAmmo: Record<WeaponId, number> = {
+    sniper: WEAPON_SPECS.sniper.maxAmmo,
     revolver: WEAPON_SPECS.revolver.maxAmmo,
     shotgun: WEAPON_SPECS.shotgun.maxAmmo,
     pistol: WEAPON_SPECS.pistol.maxAmmo,
@@ -140,6 +246,7 @@ export class WeaponSystem {
   public viewCamera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.05, 10);
   private gunPivot = new THREE.Group();
   private weaponMeshes: Record<WeaponId, THREE.Group> = {
+    sniper: new THREE.Group(),
     revolver: new THREE.Group(),
     shotgun: new THREE.Group(),
     pistol: new THREE.Group(),
@@ -179,9 +286,13 @@ export class WeaponSystem {
     this.reset();
   }
 
-  /** Available shots for `weaponId` under active GameMode ('speed' vs 'contest') */
+  private usesSharedCharge(): boolean {
+    // Multiplayer & Contest both enforce "1 battery per ground touch" so Sniper truly sacrifices everything!
+    return this.mode === 'contest' || this.mode === 'multiplayer';
+  }
+
   public getAvailableShots(weaponId: WeaponId): number {
-    if (this.mode === 'speed') {
+    if (!this.usesSharedCharge()) {
       return this.independentAmmo[weaponId];
     }
     const spec = WEAPON_SPECS[weaponId];
@@ -194,7 +305,19 @@ export class WeaponSystem {
     if (!this.loadout.includes(this.currentWeapon)) {
       this.currentWeapon = this.loadout[0];
     }
+    if (this.currentWeapon !== 'sniper') {
+      this.isScoped = false;
+    }
     this.syncVisibleMesh();
+  }
+
+  public toggleScope(): boolean {
+    if (this.currentWeapon !== 'sniper') {
+      this.isScoped = false;
+      return false;
+    }
+    this.isScoped = !this.isScoped;
+    return this.isScoped;
   }
 
   private syncVisibleMesh(): void {
@@ -217,6 +340,38 @@ export class WeaponSystem {
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1d2230, flatShading: true, roughness: 0.45 });
     const metalMat = new THREE.MeshStandardMaterial({ color: 0x7a88a8, flatShading: true, roughness: 0.28, metalness: 0.55 });
     const chromeMat = new THREE.MeshStandardMaterial({ color: 0xc2cee6, flatShading: true, roughness: 0.22, metalness: 0.7 });
+
+    // 0. Low-Poly Rail SNIPER (Long twin-prong barrel + floating holographic scope)
+    const violetGlow = new THREE.MeshBasicMaterial({ color: 0xd946ef });
+    const snpReceiver = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.125, 0.44), darkMat);
+    snpReceiver.position.set(0, 0.01, 0.02);
+    const snpRailL = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.042, 0.62), chromeMat);
+    snpRailL.position.set(-0.028, 0.032, -0.38);
+    const snpRailR = snpRailL.clone();
+    snpRailR.position.x = 0.028;
+    const snpCore = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.026, 0.6), violetGlow);
+    snpCore.position.set(0, 0.032, -0.36);
+    const snpScopeMount = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.045, 0.14), metalMat);
+    snpScopeMount.position.set(0, 0.09, -0.02);
+    const snpScopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.032, 0.28, 6), darkMat);
+    snpScopeTube.rotation.x = Math.PI / 2;
+    snpScopeTube.position.set(0, 0.125, -0.03);
+    const snpLens = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.29, 6), violetGlow);
+    snpLens.rotation.x = Math.PI / 2;
+    snpLens.position.set(0, 0.125, -0.03);
+    const snpGrip = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.18, 0.09), darkMat);
+    snpGrip.position.set(0, -0.11, 0.15);
+    snpGrip.rotation.x = 0.34;
+    this.weaponMeshes.sniper.add(
+      snpReceiver,
+      snpRailL,
+      snpRailR,
+      snpCore,
+      snpScopeMount,
+      snpScopeTube,
+      snpLens,
+      snpGrip
+    );
 
     // 1. Low-Poly Heavy REVOLVER
     const crimsonGlow = new THREE.MeshBasicMaterial({ color: 0xff3355 });
@@ -288,10 +443,11 @@ export class WeaponSystem {
     const flashGeo = new THREE.OctahedronGeometry(0.11, 0);
     const flashMat = new THREE.MeshBasicMaterial({ color: 0xfff0aa });
     this.muzzleFlash = new THREE.Mesh(flashGeo, flashMat);
-    this.muzzleFlash.position.set(0, 0.04, -0.44);
+    this.muzzleFlash.position.set(0, 0.04, -0.52);
     this.muzzleFlash.visible = false;
 
     this.gunPivot.add(
+      this.weaponMeshes.sniper,
       this.weaponMeshes.revolver,
       this.weaponMeshes.shotgun,
       this.weaponMeshes.pistol,
@@ -311,6 +467,7 @@ export class WeaponSystem {
       this.independentAmmo[id] = WEAPON_SPECS[id].maxAmmo;
     }
     this.currentWeapon = this.loadout[0];
+    this.isScoped = false;
     this.syncVisibleMesh();
     this.fireCooldownTimer = 0;
     this.reloadLockoutTimer = 0;
@@ -335,6 +492,7 @@ export class WeaponSystem {
 
     if (next === this.currentWeapon) return false;
     this.currentWeapon = next;
+    this.isScoped = false;
     this.syncVisibleMesh();
     this.switchDrop = 0.16;
     this.fireCooldownTimer = Math.min(this.fireCooldownTimer, 0.06);
@@ -344,7 +502,7 @@ export class WeaponSystem {
   public tryTouchReload(audio: SynthAudio): boolean {
     if (this.reloadLockoutTimer > 0) return false;
 
-    if (this.mode === 'speed') {
+    if (!this.usesSharedCharge()) {
       let needsReload = false;
       for (const id of this.loadout) {
         if (this.independentAmmo[id] < WEAPON_SPECS[id].maxAmmo) {
@@ -355,9 +513,13 @@ export class WeaponSystem {
       for (const id of WEAPON_ORDER) {
         this.independentAmmo[id] = WEAPON_SPECS[id].maxAmmo;
       }
+      this.charge = 1.0;
     } else {
       if (this.charge >= 1.0 - CHARGE_EPS) return false;
       this.charge = 1.0;
+      for (const id of WEAPON_ORDER) {
+        this.independentAmmo[id] = WEAPON_SPECS[id].maxAmmo;
+      }
     }
 
     this.reloadSpin = Math.PI * 2;
@@ -369,10 +531,14 @@ export class WeaponSystem {
     player: PlayerController,
     worldCamera: THREE.PerspectiveCamera,
     blocks: OBBBlock[],
-    audio: SynthAudio
-  ): boolean {
+    audio: SynthAudio,
+    remoteTargets: RemotePlayerTarget[] = []
+  ): FireOutcome {
+    const empty: FireOutcome = { fired: false, traces: [], playerHits: [] };
+    if (player.freezeControls) return empty;
+
     const spec = WEAPON_SPECS[this.currentWeapon];
-    if (this.fireCooldownTimer > 0) return false;
+    if (this.fireCooldownTimer > 0) return empty;
 
     if (this.getAvailableShots(this.currentWeapon) <= 0) {
       if (this.emptyClickCooldown <= 0) {
@@ -380,11 +546,17 @@ export class WeaponSystem {
         this.emptyClickCooldown = 0.22;
         this.recoilOffsetZ = 0.025;
       }
-      return false;
+      return empty;
     }
 
-    // Consume ammo according to GameMode
-    if (this.mode === 'speed') {
+    // Sniper ALWAYS drains 100% of ALL weapons across EVERY mode ("desiste de tudo, risco final"!)
+    if (spec.drainsAllOnFire) {
+      this.charge = 0;
+      for (const id of WEAPON_ORDER) {
+        this.independentAmmo[id] = 0;
+      }
+      this.isScoped = false;
+    } else if (!this.usesSharedCharge()) {
       this.independentAmmo[this.currentWeapon] = Math.max(
         0,
         this.independentAmmo[this.currentWeapon] - 1
@@ -392,21 +564,27 @@ export class WeaponSystem {
     } else {
       this.charge = Math.max(0, this.charge - spec.chargeCost);
     }
-    this.fireCooldownTimer = spec.cooldown;
-    this.reloadLockoutTimer = 0.13;
 
-    // In SPEED mode, weapons unleash full uncapped boost like before!
-    const impulseMult = this.mode === 'speed' ? 1.38 : 1.0;
-    const saveMult = this.mode === 'speed' ? 1.45 : 1.0;
+    this.fireCooldownTimer = spec.cooldown;
+    this.reloadLockoutTimer = 0.14;
+
+    const impulseMult = this.mode === 'speed' && !spec.drainsAllOnFire ? 1.35 : 1.0;
+    const saveMult = this.mode === 'speed' && !spec.drainsAllOnFire ? 1.4 : 1.0;
     player.getAimDirection(this._aimDir);
     player.applyWeaponRecoil(
       this._aimDir,
       spec.recoilImpulse * impulseMult,
-      Math.min(0.94, spec.fallSaveFactor * saveMult)
+      Math.min(0.96, spec.fallSaveFactor * saveMult),
+      spec.ballisticLockSec
     );
-    player.kickPitch = Math.min(player.kickPitch + spec.cameraKick, 0.18);
+    player.kickPitch = Math.min(player.kickPitch + spec.cameraKick, 0.24);
 
     switch (this.currentWeapon) {
+      case 'sniper':
+        audio.playSniper();
+        this.recoilOffsetZ = 0.3;
+        this.recoilPitch = 0.85;
+        break;
       case 'revolver':
         audio.playRevolver();
         this.recoilOffsetZ = 0.22;
@@ -430,9 +608,11 @@ export class WeaponSystem {
     }
 
     this.reloadSpin = 0;
-    this.flashTimer = 0.048;
+    this.flashTimer = 0.055;
     this.muzzleFlash.visible = true;
-    this.muzzleFlash.scale.setScalar(this.currentWeapon === 'revolver' ? 1.45 : 1.0);
+    this.muzzleFlash.scale.setScalar(
+      this.currentWeapon === 'sniper' ? 1.85 : this.currentWeapon === 'revolver' ? 1.45 : 1.0
+    );
     this.muzzleFlash.rotation.z = Math.random() * Math.PI;
     (this.muzzleFlash.material as THREE.MeshBasicMaterial).color.setHex(spec.color);
 
@@ -441,6 +621,9 @@ export class WeaponSystem {
       .set(0.24, -0.18, -0.45)
       .applyQuaternion(worldCamera.quaternion)
       .add(this._rayOrigin);
+
+    const traces: ShotTraceEvent[] = [];
+    const playerHits: PlayerHitResult[] = [];
 
     for (let i = 0; i < spec.pellets; i++) {
       this._pelletDir.copy(this._aimDir);
@@ -451,45 +634,91 @@ export class WeaponSystem {
         this._pelletDir.normalize();
       }
 
-      const maxDist = 180;
-      const hit = raycastOBBBlocks(this._rayOrigin, this._pelletDir, maxDist, blocks);
-      const endPoint = hit
-        ? hit.point
-        : this._rayOrigin.clone().addScaledVector(this._pelletDir, maxDist);
+      const maxDist = 260;
+      const blockHit = raycastOBBBlocks(this._rayOrigin, this._pelletDir, maxDist, blocks);
+      const maxPlayerDist = blockHit ? blockHit.distance : maxDist;
+
+      const pHit =
+        remoteTargets.length > 0
+          ? raycastRemotePlayers(this._rayOrigin, this._pelletDir, maxPlayerDist, remoteTargets)
+          : null;
+
+      let endPoint: THREE.Vector3;
+      if (pHit) {
+        endPoint = pHit.point;
+        playerHits.push(pHit);
+        this.spawnSparks(pHit.point, this._pelletDir.clone().negate(), spec.color, 10);
+      } else if (blockHit) {
+        endPoint = blockHit.point;
+        const sparkCount =
+          this.currentWeapon === 'sniper'
+            ? 14
+            : this.currentWeapon === 'revolver'
+              ? 9
+              : this.currentWeapon === 'shotgun'
+                ? 3
+                : 4;
+        this.spawnSparks(blockHit.point, blockHit.normal, spec.color, sparkCount);
+      } else {
+        endPoint = this._rayOrigin.clone().addScaledVector(this._pelletDir, maxDist);
+      }
 
       const tracerLife =
-        this.currentWeapon === 'revolver'
-          ? 0.22
-          : this.currentWeapon === 'shotgun'
-            ? 0.14
-            : 0.095;
-      this.spawnTracer(this._muzzleWorld, endPoint, spec.color, tracerLife);
+        this.currentWeapon === 'sniper'
+          ? 0.36
+          : this.currentWeapon === 'revolver'
+            ? 0.22
+            : this.currentWeapon === 'shotgun'
+              ? 0.14
+              : 0.095;
+      this.spawnTracer(this._muzzleWorld, endPoint, spec.color, tracerLife, this.currentWeapon);
 
-      if (hit) {
-        const sparkCount =
-          this.currentWeapon === 'revolver' ? 9 : this.currentWeapon === 'shotgun' ? 3 : 4;
-        this.spawnSparks(hit.point, hit.normal, spec.color, sparkCount);
-      }
+      traces.push({
+        start: [this._muzzleWorld.x, this._muzzleWorld.y, this._muzzleWorld.z],
+        end: [endPoint.x, endPoint.y, endPoint.z],
+        weapon: this.currentWeapon,
+      });
     }
 
-    return true;
+    return { fired: true, traces, playerHits };
   }
 
-  private spawnTracer(start: THREE.Vector3, end: THREE.Vector3, color: number, duration: number): void {
+  /** Renders tracers fired by remote players in Multiplayer */
+  public spawnRemoteTracer(
+    startArr: [number, number, number],
+    endArr: [number, number, number],
+    weapon: WeaponId
+  ): void {
+    const spec = WEAPON_SPECS[weapon] ?? WEAPON_SPECS.pistol;
+    const s = new THREE.Vector3(...startArr);
+    const e = new THREE.Vector3(...endArr);
+    const life = weapon === 'sniper' ? 0.36 : weapon === 'revolver' ? 0.22 : 0.12;
+    this.spawnTracer(s, e, spec.color, life, weapon);
+  }
+
+  private spawnTracer(
+    start: THREE.Vector3,
+    end: THREE.Vector3,
+    color: number,
+    duration: number,
+    weapon: WeaponId
+  ): void {
     const dist = start.distanceTo(end);
     if (dist < 0.2) return;
 
     const thickness =
-      this.currentWeapon === 'revolver'
-        ? 0.06
-        : this.currentWeapon === 'shotgun'
-          ? 0.028
-          : 0.034;
+      weapon === 'sniper'
+        ? 0.11
+        : weapon === 'revolver'
+          ? 0.06
+          : weapon === 'shotgun'
+            ? 0.028
+            : 0.034;
     const geo = new THREE.BoxGeometry(thickness, thickness, dist);
     const mat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.94,
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.copy(start).lerp(end, 0.5);
@@ -527,7 +756,8 @@ export class WeaponSystem {
     worldCamera: THREE.PerspectiveCamera,
     blocks: OBBBlock[],
     audio: SynthAudio,
-    onFired: () => void
+    remoteTargets: RemotePlayerTarget[],
+    onFired: (outcome: FireOutcome) => void
   ): void {
     const clampedDt = Math.min(dt, 0.05);
 
@@ -537,8 +767,9 @@ export class WeaponSystem {
 
     const spec = WEAPON_SPECS[this.currentWeapon];
     if (this.isTriggerHeld && spec.automatic && this.fireCooldownTimer <= 0) {
-      if (this.fireOnce(player, worldCamera, blocks, audio)) {
-        onFired();
+      const outcome = this.fireOnce(player, worldCamera, blocks, audio, remoteTargets);
+      if (outcome.fired) {
+        onFired(outcome);
       }
     }
 
@@ -548,6 +779,8 @@ export class WeaponSystem {
         this.muzzleFlash.visible = false;
       }
     }
+
+    this.gunPivot.visible = !this.isScoped;
 
     const horizSpeed = Math.hypot(player.vel.x, player.vel.z);
     if (player.isTouchingSurface && horizSpeed > 1.0 && !player.isSliding) {

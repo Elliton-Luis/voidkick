@@ -9,10 +9,15 @@
   <body>
     <div id="app"></div>
 
-    <!-- Minimalist Tech HUD -->
+    <!-- In-Game Tech HUD -->
     <div id="hud">
       <canvas id="speed-lines"></canvas>
       <div id="screen-flash"></div>
+      <div id="sniper-scope">
+        <div class="scope-ring"></div>
+        <div class="scope-h"></div>
+        <div class="scope-v"></div>
+      </div>
 
       <!-- Top Telemetry -->
       <div id="top-bar">
@@ -21,9 +26,16 @@
           <span id="level-name">01 // IGNIÇÃO NO VÁCUO</span>
         </div>
 
-        <div class="tele-timer">
+        <!-- Solo Timer (Hidden in Multiplayer!) -->
+        <div class="tele-timer" id="solo-timer-card">
           <div id="timer-display">00.000</div>
           <div id="pb-display">PB --.---</div>
+        </div>
+
+        <!-- Multiplayer Race Banner (Shown only in Multiplayer!) -->
+        <div class="tele-pill mp-race-pill hidden" id="mp-race-card">
+          <span class="mp-live-dot"></span>
+          <span id="mp-race-status">CORRIDA // SALA ----</span>
         </div>
 
         <div class="tele-pill" id="speed-badge">
@@ -32,10 +44,22 @@
         </div>
       </div>
 
-      <!-- Precision Reticle -->
+      <!-- Multiplayer Void Killfeed -->
+      <div id="killfeed"></div>
+
+      <!-- Big Race Countdown (3.. 2.. 1.. VAI!) -->
+      <div id="countdown-banner" class="hidden">3</div>
+
+      <!-- Precision Reticle + PvP Hitmarker -->
       <div id="crosshair-wrap">
         <div id="surface-indicator"></div>
         <div id="reload-ring"></div>
+        <div id="hitmarker">
+          <span class="hm-line tl"></span>
+          <span class="hm-line tr"></span>
+          <span class="hm-line bl"></span>
+          <span class="hm-line br"></span>
+        </div>
         <div id="crosshair">
           <span class="ch-line top"></span>
           <span class="ch-line right"></span>
@@ -45,7 +69,7 @@
         </div>
       </div>
 
-      <!-- Bottom-Right Minimal Weapon Telemetry -->
+      <!-- Bottom-Right Weapon Telemetry -->
       <div id="weapon-panel">
         <div class="w-top-row">
           <div id="weapon-tabs" class="weapon-tabs"></div>
@@ -58,13 +82,49 @@
       </div>
     </div>
 
-    <!-- Minimalist Tech Menu (High Legibility) -->
-    <div id="menu-overlay" class="visible">
+    <!-- 1. NEW TITLE / SPLASH SCREEN (TELA INICIAL VOIDKICK) -->
+    <div id="home-overlay" class="overlay visible">
+      <div class="home-box">
+        <button id="btn-home-theme" class="icon-btn home-theme-btn" type="button" title="Tema [T]">☀</button>
+
+        <div class="hero-badge">LOW-G RECOIL PARKOUR</div>
+        <div class="hero-logo">
+          <span class="hero-diamond"></span>
+          <h1>VOID<span>//</span>KICK</h1>
+        </div>
+
+        <div class="home-actions">
+          <button id="btn-go-solo" class="home-mode-btn solo" type="button">
+            <span class="hm-icon">▶</span>
+            <span class="hm-title">SOLO</span>
+            <span class="hm-sub">CONTEST &amp; SPEED</span>
+          </button>
+
+          <button id="btn-go-mp" class="home-mode-btn mp" type="button">
+            <span class="hm-icon">⚔</span>
+            <span class="hm-title">MULTIPLAYER</span>
+            <span class="hm-sub">CORRIDA &amp; EMPURRÃO</span>
+          </button>
+        </div>
+
+        <div class="home-keys">
+          <span><kbd>WASD</kbd> MOVER</span>
+          <span><kbd>SPACE</kbd> WALL-JUMP</span>
+          <span><kbd>LMB</kbd> IMPULSO / EMPURRAR</span>
+          <span><kbd>E</kbd> LUNETA SNIPER</span>
+          <span><kbd>T</kbd> TEMA</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. SOLO MENU OVERLAY -->
+    <div id="menu-overlay" class="overlay">
       <div class="menu-box">
         <div class="menu-header-row">
           <div class="brand">
+            <button id="btn-solo-back" class="sec-btn small-btn" type="button">← INÍCIO</button>
             <span class="brand-mark"></span>
-            <h1 id="brand-title">VOID<span>//</span>KICK</h1>
+            <h2>VOID<span>//</span>KICK</h2>
           </div>
           <div class="header-controls">
             <div class="mode-switch" id="mode-switch">
@@ -75,13 +135,9 @@
           </div>
         </div>
 
-        <!-- Loadout Modules with Weapon Illustrations -->
         <div id="weapon-select" class="weapon-grid"></div>
-
-        <!-- Stage Matrix with Names -->
         <div id="level-select" class="level-grid"></div>
 
-        <!-- Footer Bar: Keycaps + Launch -->
         <div class="menu-footer">
           <div class="keycap-strip">
             <span><kbd>WASD</kbd> MOVER</span>
@@ -89,16 +145,69 @@
             <span><kbd>SHIFT</kbd> SLIDE</span>
             <span><kbd>LMB</kbd> TIRO</span>
             <span><kbd>RMB</kbd> ARMA</span>
+            <span><kbd>E</kbd> ZOOM</span>
             <span><kbd>R</kbd> RESET</span>
-            <span><kbd>T</kbd> TEMA</span>
           </div>
           <button id="btn-play" class="primary-btn" type="button">▶ JOGAR</button>
         </div>
       </div>
     </div>
 
-    <!-- Minimalist Victory Readout -->
-    <div id="victory-overlay">
+    <!-- 3. MULTIPLAYER COMPETITIVE LOBBY OVERLAY -->
+    <div id="mp-overlay" class="overlay">
+      <div class="menu-box">
+        <div class="menu-header-row">
+          <div class="brand">
+            <button id="btn-mp-back" class="sec-btn small-btn" type="button">← INÍCIO</button>
+            <span class="brand-mark mp-mark"></span>
+            <h2>MULTI<span>//</span>RACE</h2>
+          </div>
+          <div class="header-controls">
+            <span id="mp-net-status" class="mp-status-badge">DESCONECTADO</span>
+            <button id="btn-mp-theme" class="icon-btn" type="button" title="Tema [T]">☀</button>
+          </div>
+        </div>
+
+        <!-- Room Connect Strip -->
+        <div class="mp-connect-bar">
+          <div class="mp-field">
+            <label for="mp-name-input">NICK</label>
+            <input id="mp-name-input" type="text" maxlength="12" placeholder="SEU NOME" value="PLAYER" />
+          </div>
+
+          <button id="btn-mp-host" class="primary-btn small-action" type="button">CRIAR SALA</button>
+
+          <div class="mp-divider">OU</div>
+
+          <div class="mp-field code-field">
+            <label for="mp-code-input">SALA</label>
+            <input id="mp-code-input" type="text" maxlength="6" placeholder="CÓDIGO" />
+          </div>
+
+          <button id="btn-mp-join" class="sec-btn small-action" type="button">ENTRAR</button>
+          <button id="btn-mp-copy" class="sec-btn small-action hidden" type="button">COPIAR LINK</button>
+        </div>
+
+        <!-- Connected Players Roster -->
+        <div id="mp-roster" class="mp-roster"></div>
+
+        <!-- Player's Personal Arsenal Choice (5 Weapons incl. SNIPER!) -->
+        <div id="mp-weapon-select" class="weapon-grid"></div>
+
+        <!-- Map Matrix (Host selects map) -->
+        <div id="mp-level-select" class="level-grid"></div>
+
+        <div class="menu-footer">
+          <div class="keycap-strip">
+            <span>SEM TEMPO • QUEM CHEGAR NO PORTAL PRIMEIRO VENCE • CAIR VOLTA AO INÍCIO</span>
+          </div>
+          <button id="btn-mp-start" class="primary-btn" type="button" disabled>AGUARDANDO SALA</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. VICTORY OVERLAY (Adapts to Solo vs Multiplayer Winner) -->
+    <div id="victory-overlay" class="overlay">
       <div class="menu-box victory-box">
         <div class="vic-stage" id="vic-title">01 // IGNIÇÃO NO VÁCUO</div>
         <div class="time-result">
@@ -106,8 +215,10 @@
           <div id="vic-medal" class="medal gold">S</div>
         </div>
         <div id="vic-pb-note">--.---</div>
+        <div id="vic-mp-board" class="mp-board hidden"></div>
 
         <div class="vic-buttons">
+          <button id="btn-vic-lobby" class="sec-btn" type="button">MENU</button>
           <button id="btn-retry" class="sec-btn" type="button"><kbd>R</kbd> REPETIR</button>
           <button id="btn-next" class="primary-btn" type="button"><kbd>SPACE</kbd> PRÓXIMA →</button>
         </div>
