@@ -115,6 +115,8 @@
           </button>
         </div>
 
+        <button id="btn-go-stats" class="sec-btn small-btn home-stats-btn" type="button">ESTATÍSTICAS</button>
+
         <div class="home-keys">
           <span><kbd>WASD</kbd> MOVER</span>
           <span><kbd>SPACE</kbd> WALL-JUMP</span>
@@ -137,7 +139,7 @@
             <h2>VOID<span>//</span>KICK</h2>
           </div>
           <div class="header-controls">
-            <button id="btn-ghost" class="sec-btn small-btn" type="button">FANTASMA: ON</button>
+            <button id="btn-ghost" class="sec-btn small-btn hide-endless" type="button">FANTASMA: ON</button>
             <div class="sound-controls"></div>
             <button id="btn-theme" class="icon-btn" type="button" title="Tema [T]">☀</button>
           </div>
@@ -162,6 +164,15 @@
             <span class="mode-text">Use as 5 armas, cada uma com a própria munição. O sniper esvazia todas.</span>
             <span class="mode-tags"><span>5 ARMAS</span><span>RECUO +35%</span><span>VELOCIDADE LIVRE</span></span>
           </button>
+          <button type="button" class="mode-card" data-mode="endless" aria-pressed="false">
+            <span class="mode-head">
+              <span class="mode-title">INFINITO</span>
+              <span class="mode-selected">SELECIONADO</span>
+            </span>
+            <span class="mode-phrase">ATÉ ONDE VOCÊ CHEGA?</span>
+            <span class="mode-text">Cada sala é inédita. Vença para ganhar segundos. O tempo zerou, acabou.</span>
+            <span class="mode-tags"><span>SALAS SEM FIM</span><span>5 ARMAS</span><span>TEMPO DIMINUI</span></span>
+          </button>
         </div>
 
         <p class="section-hint">
@@ -169,12 +180,13 @@
           <span class="only-speed">AS 5 ARMAS ESTÃO LIBERADAS · CLIQUE NA QUE VOCÊ QUER USAR PRIMEIRO</span>
         </p>
         <div id="weapon-select" class="weapon-grid"></div>
-        <p class="section-hint">
+        <p class="section-hint hide-endless">
           ESCOLHA A FASE · RECORDES DO
           <span class="only-contest">CONTEST</span>
           <span class="only-speed">SPEED</span>
         </p>
-        <div id="level-select" class="level-grid"></div>
+        <div id="level-select" class="level-grid hide-endless"></div>
+        <div id="endless-record" class="only-endless"></div>
 
         <div class="menu-footer">
           <div class="keycap-strip">
@@ -187,7 +199,10 @@
             <span><kbd>R</kbd> RESET</span>
             <span><kbd>M</kbd> SOM</span>
           </div>
-          <button id="btn-play" class="primary-btn" type="button">▶ JOGAR</button>
+          <div class="play-actions">
+            <button id="btn-new-run" class="sec-btn hidden" type="button">NOVA CORRIDA</button>
+            <button id="btn-play" class="primary-btn" type="button">▶ JOGAR</button>
+          </div>
         </div>
       </div>
     </div>
@@ -264,6 +279,35 @@
           </div>
           <button id="btn-mp-start" class="primary-btn" type="button" disabled>AGUARDANDO SALA</button>
         </div>
+      </div>
+    </div>
+
+    <div id="stats-overlay" class="overlay">
+      <div class="menu-box">
+        <div class="menu-header-row">
+          <div class="brand">
+            <button id="btn-stats-back" class="sec-btn small-btn" type="button">← INÍCIO</button>
+            <span class="brand-mark"></span>
+            <h2>ESTATÍSTICAS</h2>
+          </div>
+        </div>
+
+        <div id="stats-summary" class="stats-tiles"></div>
+
+        <div class="stats-tabs" role="group" aria-label="MODO">
+          <button type="button" class="stats-tab" data-tab="contest">CONTEST</button>
+          <button type="button" class="stats-tab" data-tab="speed">SPEED</button>
+          <button type="button" class="stats-tab" data-tab="endless">INFINITO</button>
+          <button type="button" class="stats-tab" data-tab="multiplayer">MULTIPLAYER</button>
+        </div>
+
+        <div id="stats-mode-tiles" class="stats-tiles"></div>
+        <div id="stats-table-box" class="stats-scroll stats-table-box">
+          <table id="stats-table"></table>
+        </div>
+
+        <p class="section-hint">ÚLTIMAS PARTIDAS</p>
+        <div id="stats-recent" class="stats-scroll stats-recent"></div>
       </div>
     </div>
 

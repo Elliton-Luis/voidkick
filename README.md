@@ -9,6 +9,7 @@ Propel yourself across floating monoliths and moving platforms over the void usi
 ## Modes
 - **SOLO · CONTEST:** Shared flight energy across equipped weapons + controlled aerodynamics.
 - **SOLO · SPEED:** All 5 weapons at once (click a card to pick the starting one), independent magazines and uncapped air momentum for pure speedrunning.
+- **SOLO · INFINITO (endless):** Freshly generated rooms, one after another, with the Speed arsenal and physics. A countdown starts at 60s; each cleared room adds time (less as you go, capped at 90s). Falling restarts the room while the clock runs. The record is the number of rooms cleared, saved after each one. ESC pauses and **CONTINUAR** resumes where you stopped. No ghost, no medals.
 - **MULTIPLAYER RACE:** P2P rooms (WebRTC via PeerJS). No timer: first to the portal wins. Shoot rivals to knock them into the void; falling sends you back to the start.
 
 ## Arsenal
@@ -35,6 +36,9 @@ Volume, mute and music controls are also in every menu header. The soundtrack is
 
 ## Solo ghost
 When you set a new record, the game saves that run. A translucent robot replays it the next time you play the same map and mode. Turn it off with **FANTASMA** in the solo menu.
+
+## Statistics
+**ESTATÍSTICAS** on the title screen shows play time, attempts, finishes, falls, jumps, shots, top speed, per-map tables and your latest matches. Counting starts with this version; existing records are read as they are. Everything stays in this browser's `localStorage` and is never sent over the network.
 
 ## Multiplayer
 1. One player clicks **CRIAR SALA** and shares the 4-letter code (or **COPIAR LINK**).

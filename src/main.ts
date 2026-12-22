@@ -1,21 +1,32 @@
 import * as THREE from 'three';
 import { SynthAudio } from './audio';
 import { disposeGeometries } from './disposeGeometries';
+import { EndlessRun } from './endlessRun';
+import {
+  clearEndlessClockAlert,
+  fillEndlessGameOver,
+  formatEndlessRecord,
+  formatRoomCleared,
+  showEndlessClock,
+} from './endlessScreen';
 import { GhostRun } from './ghostRun';
 import { isTextFieldFocused, setupSoundControls } from './soundControls';
 import { LevelMeshBuilder } from './levelMeshes';
 import { mergeChildMeshesByMaterial } from './mergeMeshes';
 import { LEVELS } from './levels';
+import { rankMedal } from './medals';
 import { MovementEffects } from './movementEffects';
 import { MpPlayerInfo, MultiplayerManager } from './multiplayer';
 import { renderColorPicker } from './colorPicker';
 import { maskRoomCode } from './roomCodeMask';
 import { computeSpawnOffset } from './spawnGrid';
 import { createOBBBlocks, updateOBBBlocksMotion } from './physics';
+import { PlayerStats } from './playerStats';
 import { PLAYER_FOOT_OFFSET, PLAYER_RADIUS, PlayerController } from './player';
 import { renderRosterChips, renderWinnerBoard } from './rosterView';
 import { RouteMarkers } from './routeMarkers';
 import { loadSpeedStartWeapon, saveSpeedStartWeapon } from './speedStartWeapon';
+import { StatsScreen } from './statsScreen';
 import { GameMode, LevelDef, OBBBlock, RemotePlayerTarget, ThemeMode, WeaponId } from './types';
 import { WeaponMenuPreviewer } from './weaponPreview';
 import { FireOutcome, WEAPON_ORDER, WEAPON_SPECS, WeaponSystem } from './weapons';
@@ -31,6 +42,8 @@ const NO_TARGETS: RemotePlayerTarget[] = [];
 const FALL_EXPLOSION_DISTANCE = 3;
 const RIVAL_FALL_MARGIN = 10;
 const FALL_FLASH_MS = 400;
+const ENDLESS_LEVEL_ID = 'endless';
+const ENDLESS_RESTART_KEYS = ['Space', 'Enter', 'KeyR'];
 const EFFECT_COLORS: Record<ThemeMode, { dust: number; explosion: number }> = {
   dark: { dust: 0xbfe6ff, explosion: 0x22e5ff },
   light: { dust: 0x3b5b92, explosion: 0x0284c7 },
@@ -44,7 +57,8 @@ const WEAPON_UI_META: Record<WeaponId, { code: string; power: number }> = {
   smg: { code: 'SMG', power: 2 },
 };
 
-type ActiveMenuScreen = 'home' | 'solo' | 'mp';
+type ActiveMenuScreen = 'home' | 'solo' | 'mp' | 'stats';
+type SoloMode = 'contest' | 'speed' | 'endless';
 
 class VoidkickGame {
   private container: HTMLElement;
@@ -59,9 +73,17 @@ class VoidkickGame {
   private weaponPreviewer = new WeaponMenuPreviewer();
   private mp: MultiplayerManager;
   private ghost: GhostRun;
+  private endless = new EndlessRun();
+  private isEndlessRunUnderway = false;
+  private stats = new PlayerStats();
+  private statsScreen = new StatsScreen(() => this.stats.record, {
+    readLevelBest: (mode, levelId) => this.getPB(levelId, mode),
+    readEndlessBest: () => this.endless.best,
+  });
+  private showToast: (text: string) => void;
 
   private theme: ThemeMode = 'dark';
-  private soloMode: 'contest' | 'speed' = 'contest';
+  private soloMode: SoloMode = 'contest';
   private gameMode: GameMode = 'contest';
   private activeScreen: ActiveMenuScreen = 'home';
 
@@ -101,7 +123,8 @@ class VoidkickGame {
   private reloadPopTimer = 0;
   private hitmarkerTimer = 0;
   private flashAlpha = 0;
-  private lastAttacker: { name: string; weapon: WeaponId; timer: number } | null = null;
+  private lastAttacker: { id: string; name: string; weapon: WeaponId; timer: number } | null =
+    null;
   private lastTime = performance.now();
   private goalPosition = new THREE.Vector3();
 
@@ -116,6 +139,7 @@ class VoidkickGame {
   private elHome = document.getElementById('home-overlay')!;
   private elMenu = document.getElementById('menu-overlay')!;
   private elMp = document.getElementById('mp-overlay')!;
+  private elStats = document.getElementById('stats-overlay')!;
   private elVictory = document.getElementById('victory-overlay')!;
   private elWeaponSelect = document.getElementById('weapon-select')!;
   private elMpWeaponSelect = document.getElementById('mp-weapon-select')!;
@@ -176,7 +200,7 @@ class VoidkickGame {
 
     const ghostButton = document.getElementById('btn-ghost') as HTMLButtonElement;
     this.ghost = new GhostRun(this.scene, this.renderer, this.camera, ghostButton);
-    setupSoundControls(this.audio, () => this.isPlaying);
+    this.showToast = setupSoundControls(this.audio, () => this.isPlaying);
 
     const savedLoadout = this.loadSavedLoadout();
     this.weapons = new WeaponSystem(this.scene, savedLoadout);
@@ -188,10 +212,10 @@ class VoidkickGame {
     }
 
     const savedMode = localStorage.getItem(MODE_STORAGE_KEY);
-    if (savedMode === 'speed' || savedMode === 'contest') {
+    if (savedMode === 'speed' || savedMode === 'contest' || savedMode === 'endless') {
       this.soloMode = savedMode;
     }
-    this.gameMode = this.soloMode;
+    this.gameMode = this.soloWeaponMode;
     this.weapons.setMode(this.gameMode);
     this.player.mode = this.gameMode;
 
@@ -226,18 +250,21 @@ class VoidkickGame {
           this.weapons.spawnRemoteTracer(tr.start, tr.end, tr.weapon);
         }
       },
-      onLocalKnocked: (impulse, stunSec, attackerName, weapon) => {
+      onLocalKnocked: (impulse, stunSec, attackerName, weapon, attackerId) => {
         this.player.applyExternalKnockback(impulse, stunSec);
         this.audio.playKnocked();
-        this.lastAttacker = { name: attackerName, weapon, timer: 6.5 };
+        this.lastAttacker = { id: attackerId, name: attackerName, weapon, timer: 6.5 };
         this.elScreenFlash.classList.add('knocked');
         this.flashAlpha = 0.85;
         this.elScreenFlash.style.opacity = String(this.flashAlpha);
       },
-      onKillFeed: (attackerName, victimName, weapon) => {
+      onKillFeed: (attackerName, victimName, weapon, attackerId) => {
+        if (attackerId === this.mp.localId) this.stats.countKnockout();
         this.pushKillFeed(`${attackerName} ➔ ${victimName} [${WEAPON_SPECS[weapon].name}]`);
       },
-      onRaceWinner: (_winnerId, winnerName, players) => {
+      onRaceWinner: (winnerId, winnerName, players) => {
+        const result = winnerId === this.mp.localId ? 'win' : 'loss';
+        this.stats.finish({ seconds: this.stageTime, result, isRecord: false });
         this.showMultiplayerWinner(winnerName, players);
       },
     });
@@ -308,19 +335,25 @@ class VoidkickGame {
     this.elHome.classList.toggle('visible', screen === 'home');
     this.elMenu.classList.toggle('visible', screen === 'solo');
     this.elMp.classList.toggle('visible', screen === 'mp');
+    this.elStats.classList.toggle('visible', screen === 'stats');
+    this.stats.save();
+    if (screen === 'stats') this.statsScreen.show(this.soloMode);
     this.elVictory.classList.remove('visible');
+
+    if (screen !== 'solo') this.restoreSelectedLevel();
 
     if (screen === 'mp') {
       this.setEffectiveMode('multiplayer');
       this.mp.preload();
     } else if (screen === 'solo') {
-      this.setEffectiveMode(this.soloMode);
-      this.restartRun();
+      this.setEffectiveMode(this.soloWeaponMode);
+      this.startSoloStage();
     }
 
     this.renderAllWeaponGrids();
     this.renderAllLevelGrids();
     this.syncMpControls();
+    this.syncPlayButtons();
   }
 
   private setEffectiveMode(mode: GameMode): void {
@@ -342,7 +375,8 @@ class VoidkickGame {
   }
 
   private syncGhostTrack(): void {
-    const mode = this.gameMode === 'multiplayer' ? null : this.soloMode;
+    const isUntracked = this.gameMode === 'multiplayer' || this.soloMode === 'endless';
+    const mode = isUntracked ? null : this.soloWeaponMode;
     this.ghost.selectTrack(mode, this.currentLevel.id);
   }
 
@@ -475,8 +509,8 @@ class VoidkickGame {
     }
   }
 
-  private getPB(levelId: string): number | null {
-    const raw = localStorage.getItem(`${PB_STORAGE_PREFIX}${this.soloMode}_${levelId}`);
+  private getPB(levelId: string, mode: SoloMode = this.soloMode): number | null {
+    const raw = localStorage.getItem(`${PB_STORAGE_PREFIX}${mode}_${levelId}`);
     if (!raw) return null;
     const val = parseFloat(raw);
     return Number.isFinite(val) ? val : null;
@@ -491,14 +525,107 @@ class VoidkickGame {
     return false;
   }
 
-  private setSoloMode(mode: 'contest' | 'speed'): void {
+  /** O Infinito usa as armas e a física do Speed. */
+  private get soloWeaponMode(): 'contest' | 'speed' {
+    return this.soloMode === 'contest' ? 'contest' : 'speed';
+  }
+
+  private get isEndlessStage(): boolean {
+    return this.currentLevel.id === ENDLESS_LEVEL_ID;
+  }
+
+  private startSoloStage(): void {
+    if (this.soloMode === 'endless') this.startEndlessRun();
+    else this.restartRun();
+  }
+
+  /** Corrida do Infinito parada por ESC, que `CONTINUAR` retoma. */
+  private get isRunPaused(): boolean {
+    return this.isEndlessRunUnderway && !this.isPlaying && !this.isVictory;
+  }
+
+  private syncPlayButtons(): void {
+    const isPaused = this.isRunPaused;
+    document.getElementById('btn-play')!.textContent = isPaused ? '▶ CONTINUAR' : '▶ JOGAR';
+    document.getElementById('btn-new-run')!.classList.toggle('hidden', !isPaused);
+  }
+
+  /** Vai para o histórico a corrida que acabou pelo tempo ou foi largada com sala vencida. */
+  private recordEndlessRun(isTimeOver: boolean): boolean {
+    const rooms = this.endless.roomsCleared;
+    if (!isTimeOver && !(this.isEndlessRunUnderway && rooms > 0)) return false;
+    this.stats.finish({
+      seconds: this.stats.attemptSeconds,
+      result: 'endless',
+      rooms,
+      isRecord: this.endless.finish().isNewBest,
+    });
+    return true;
+  }
+
+  private endEndlessRun(isTimeOver = false): void {
+    this.recordEndlessRun(isTimeOver);
+    this.isEndlessRunUnderway = false;
+    this.weapons.setSpeedStartWeapon(this.speedStartWeapon);
+  }
+
+  private startEndlessRun(): void {
+    this.endEndlessRun();
+    this.applyLevel(this.endless.start().level);
+    this.stats.prepareAttempt('endless', ENDLESS_LEVEL_ID);
+  }
+
+  private playNewEndlessRun(): void {
+    this.startEndlessRun();
+    this.lockPointerAndStart();
+  }
+
+  private restoreSelectedLevel(): void {
+    if (!this.isEndlessStage) return;
+    this.endEndlessRun();
+    clearEndlessClockAlert();
+    this.loadLevel(this.currentLevelIndex);
+  }
+
+  private advanceEndlessRoom(): void {
+    const heldWeapon = this.weapons.currentWeapon;
+    const { bonus, room } = this.endless.clearRoom();
+    this.stats.countRoom();
+    this.applyLevel(room.level);
+    this.weapons.switchLoadoutSlot(WEAPON_ORDER.indexOf(heldWeapon));
+    this.syncAimUI();
+    this.updateWeaponHUD();
+    this.showToast(formatRoomCleared(room.level.code, bonus));
+    this.audio.playCountdownBeep(true);
+  }
+
+  private updateEndlessClock(dt: number): void {
+    if (this.player.hasMovedOrShot) this.endless.startClock();
+    const isTimeOver = this.endless.tick(dt);
+    showEndlessClock(this.endless.timeLeft, this.endless.best);
+    if (isTimeOver) this.finishEndlessRun();
+  }
+
+  private finishEndlessRun(): void {
+    this.freezeForResults();
+    this.endEndlessRun(true);
+    const result = this.endless.finish();
+    fillEndlessGameOver(result, this.endless.best);
+    showEndlessClock(this.endless.timeLeft, this.endless.best);
+    this.elVictory.classList.add('visible');
+  }
+
+  private setSoloMode(mode: SoloMode): void {
+    if (mode === 'endless' && this.soloMode === 'endless') return;
     this.soloMode = mode;
     localStorage.setItem(MODE_STORAGE_KEY, mode);
-    this.setEffectiveMode(mode);
+    this.restoreSelectedLevel();
+    this.setEffectiveMode(this.soloWeaponMode);
     this.syncModeButtons();
     this.renderAllWeaponGrids();
     this.renderAllLevelGrids();
-    this.restartRun();
+    this.startSoloStage();
+    this.syncPlayButtons();
   }
 
   private syncModeButtons(): void {
@@ -510,7 +637,7 @@ class VoidkickGame {
     // O CSS escolhe os textos do menu solo por este atributo.
     this.elMenu.dataset.soloMode = this.soloMode;
     document.getElementById('solo-weapon-keys')!.textContent =
-      this.soloMode === 'speed' ? '1-5 / SCROLL' : '1-2 / SCROLL';
+      this.soloMode === 'contest' ? '1-2 / SCROLL' : '1-5 / SCROLL';
   }
 
   private updateLevelBadge(): void {
@@ -519,8 +646,10 @@ class VoidkickGame {
       this.elMpRaceStatus.textContent = this.maskCode(
         `CORRIDA · SALA ${this.mp.roomCode || '----'} · ${Math.max(1, this.mp.players.length)}P`
       );
+    } else if (this.isEndlessStage) {
+      this.elLevelName.textContent = `INFINITO // SALA ${this.currentLevel.code}`;
     } else {
-      const tag = this.soloMode.toUpperCase();
+      const tag = this.soloWeaponMode.toUpperCase();
       this.elLevelName.textContent = `${this.currentLevel.code} // ${this.currentLevel.name} · ${tag}`;
     }
   }
@@ -535,7 +664,8 @@ class VoidkickGame {
   private renderWeaponCardsInto(container: HTMLElement): void {
     container.innerHTML = '';
     const loadout = this.weapons.loadout;
-    const picksSpeedStart = container === this.elWeaponSelect && this.soloMode === 'speed';
+    const picksSpeedStart =
+      container === this.elWeaponSelect && this.soloWeaponMode === 'speed';
 
     for (const [index, id] of WEAPON_ORDER.entries()) {
       const spec = WEAPON_SPECS[id];
@@ -587,8 +717,11 @@ class VoidkickGame {
   private chooseSpeedStartWeapon(id: WeaponId): void {
     this.speedStartWeapon = id;
     saveSpeedStartWeapon(id);
-    this.weapons.setSpeedStartWeapon(id);
-    this.restartRun();
+    // Na pausa, a arma nova vale só para a próxima corrida.
+    if (!this.isRunPaused) {
+      this.weapons.setSpeedStartWeapon(id);
+      this.restartRun();
+    }
     this.renderAllWeaponGrids();
   }
 
@@ -621,6 +754,7 @@ class VoidkickGame {
   private renderAllLevelGrids(): void {
     this.renderLevelCardsInto(this.elLevelSelect, false);
     this.renderLevelCardsInto(this.elMpLevelSelect, true);
+    document.getElementById('endless-record')!.textContent = formatEndlessRecord(this.endless.best);
   }
 
   private renderLevelCardsInto(container: HTMLElement, isMpGrid: boolean): void {
@@ -748,6 +882,13 @@ class VoidkickGame {
       this.showScreen('solo');
     });
 
+    document.getElementById('btn-go-stats')!.addEventListener('click', () => {
+      this.showScreen('stats');
+    });
+    document.getElementById('btn-stats-back')!.addEventListener('click', () => {
+      this.showScreen('home');
+    });
+
     document.getElementById('btn-go-mp')!.addEventListener('click', () => {
       this.audio.unlock();
       this.showScreen('mp');
@@ -774,7 +915,7 @@ class VoidkickGame {
     document.querySelectorAll<HTMLButtonElement>('.mode-card').forEach((btn) => {
       btn.addEventListener('click', () => {
         const m = btn.dataset.mode;
-        if (m === 'speed' || m === 'contest') {
+        if (m === 'speed' || m === 'contest' || m === 'endless') {
           this.setSoloMode(m);
         }
       });
@@ -782,8 +923,12 @@ class VoidkickGame {
 
     // Solo Play
     document.getElementById('btn-play')!.addEventListener('click', () => {
-      this.restartRun();
+      if (!this.isRunPaused) this.startSoloStage();
       this.lockPointerAndStart();
+    });
+
+    document.getElementById('btn-new-run')!.addEventListener('click', () => {
+      this.playNewEndlessRun();
     });
 
     // Multiplayer Lobby buttons
@@ -851,6 +996,10 @@ class VoidkickGame {
     });
 
     document.getElementById('btn-next')!.addEventListener('click', () => {
+      if (this.isEndlessStage) {
+        this.playNewEndlessRun();
+        return;
+      }
       const nextIdx = (this.currentLevelIndex + 1) % LEVELS.length;
       if (this.gameMode === 'multiplayer') {
         if (this.mp.isHost) {
@@ -878,6 +1027,7 @@ class VoidkickGame {
     this.countdownTimer = 2.6;
     this.lastCountdownInt = 4;
     this.player.freezeControls = true;
+    this.stats.prepareAttempt('multiplayer', this.currentLevel.id);
     this.elCountdown.classList.remove('hidden');
     this.updateLevelBadge();
     this.lockPointerAndStart();
@@ -903,7 +1053,30 @@ class VoidkickGame {
     this.elMp.classList.remove('visible');
     this.isVictory = false;
     this.isPlaying = true;
-    void this.renderer.domElement.requestPointerLock?.();
+    if (this.isEndlessStage) this.isEndlessRunUnderway = true;
+    this.requestMouseCapture();
+  }
+
+  private requestMouseCapture(): void {
+    // O Chrome devolve uma promessa e a recusa por 1 s depois do ESC; a pausa vem pelo evento.
+    const request = this.renderer.domElement.requestPointerLock?.() as unknown;
+    if (request instanceof Promise) request.catch(() => {});
+  }
+
+  private pauseRun(): void {
+    this.isPlaying = false;
+    this.weapons.isTriggerHeld = false;
+    this.weapons.setAiming(false);
+    this.syncAimUI();
+    this.renderAllWeaponGrids();
+    this.renderAllLevelGrids();
+    this.syncPlayButtons();
+    if (this.gameMode === 'multiplayer') {
+      this.elMp.classList.add('visible');
+    } else {
+      this.elMenu.classList.add('visible');
+    }
+    this.stats.save();
   }
 
   private setupInputs(): void {
@@ -912,17 +1085,7 @@ class VoidkickGame {
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.renderer.domElement;
       if (!locked && !this.isVictory) {
-        this.isPlaying = false;
-        this.weapons.isTriggerHeld = false;
-        this.weapons.setAiming(false);
-        this.syncAimUI();
-        this.renderAllWeaponGrids();
-        this.renderAllLevelGrids();
-        if (this.gameMode === 'multiplayer') {
-          this.elMp.classList.add('visible');
-        } else {
-          this.elMenu.classList.add('visible');
-        }
+        this.pauseRun();
       } else if (locked) {
         this.elHome.classList.remove('visible');
         this.elMenu.classList.remove('visible');
@@ -930,6 +1093,24 @@ class VoidkickGame {
         this.elVictory.classList.remove('visible');
         this.isPlaying = true;
       }
+    });
+
+    // No Multiplayer a corrida começa sem clique: o primeiro clique prende o mouse.
+    document.addEventListener('pointerlockerror', () => {
+      if (this.isPlaying && this.gameMode !== 'multiplayer') this.pauseRun();
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') this.stats.save();
+    });
+    let isRunClosedByPageHide = false;
+    window.addEventListener('pagehide', () => {
+      isRunClosedByPageHide = this.recordEndlessRun(false);
+      this.stats.save();
+    });
+    // Do cache do navegador a página volta viva, com a corrida que já foi para o histórico.
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted && isRunClosedByPageHide) this.showScreen('solo');
     });
 
     window.addEventListener('mousemove', (e) => {
@@ -950,12 +1131,15 @@ class VoidkickGame {
         const anyOverlayOpen =
           this.elHome.classList.contains('visible') ||
           this.elMenu.classList.contains('visible') ||
-          this.elMp.classList.contains('visible');
+          this.elMp.classList.contains('visible') ||
+          this.elStats.classList.contains('visible');
         if (!anyOverlayOpen) {
           this.lockPointerAndStart();
         }
         return;
       }
+
+      if (document.pointerLockElement !== this.renderer.domElement) this.requestMouseCapture();
 
       if (e.button === 0) {
         this.weapons.isTriggerHeld = true;
@@ -1003,8 +1187,20 @@ class VoidkickGame {
         return;
       }
 
+      if (e.code === 'Escape' && this.activeScreen === 'stats') {
+        this.showScreen('home');
+        return;
+      }
+
       if (e.code === 'KeyT') {
         this.toggleTheme();
+        return;
+      }
+
+      if (this.isVictory && this.isEndlessStage && ENDLESS_RESTART_KEYS.includes(e.code)) {
+        e.preventDefault();
+        // A tecla ainda presa do fim da corrida não começa outra.
+        if (!e.repeat) this.playNewEndlessRun();
         return;
       }
 
@@ -1071,6 +1267,7 @@ class VoidkickGame {
         case 'Digit3':
         case 'Digit4':
         case 'Digit5':
+          if (this.isRunPaused) break;
           if (this.weapons.switchLoadoutSlot(Number(e.code.slice(-1)) - 1)) {
             this.syncAimUI();
             this.updateWeaponHUD();
@@ -1114,6 +1311,7 @@ class VoidkickGame {
   }
 
   private handleFireOutcome(outcome: FireOutcome): void {
+    this.stats.countShot(this.weapons.currentWeapon);
     this.syncAimUI();
     this.updateWeaponHUD();
 
@@ -1167,7 +1365,11 @@ class VoidkickGame {
 
   public loadLevel(index: number): void {
     this.currentLevelIndex = index;
-    this.currentLevel = LEVELS[index];
+    this.applyLevel(LEVELS[index]);
+  }
+
+  private applyLevel(level: LevelDef): void {
+    this.currentLevel = level;
     this.obbBlocks = createOBBBlocks(this.currentLevel.blocks);
     this.goalPosition.set(...this.currentLevel.goalPos);
 
@@ -1180,6 +1382,10 @@ class VoidkickGame {
   }
 
   private updatePBDisplay(): void {
+    if (this.isEndlessStage) {
+      showEndlessClock(this.endless.timeLeft, this.endless.best);
+      return;
+    }
     const pb = this.getPB(this.currentLevel.id);
     this.elPb.textContent =
       pb !== null ? `PB ${pb.toFixed(3)}` : `S < ${this.currentLevel.medals.gold.toFixed(1)}`;
@@ -1214,7 +1420,12 @@ class VoidkickGame {
     this.syncGhostTrack();
     this.ghost.restart(this.player);
     this.syncCamera(0.016);
-    this.elTimer.textContent = '00.000';
+    // No Infinito e no Multiplayer a tentativa é a corrida inteira, marcada na largada dela.
+    if (this.gameMode !== 'multiplayer' && !this.isEndlessStage) {
+      this.stats.prepareAttempt(this.soloWeaponMode, this.currentLevel.id);
+    }
+    if (this.isEndlessStage) showEndlessClock(this.endless.timeLeft, this.endless.best);
+    else this.elTimer.textContent = '00.000';
   }
 
   private triggerReloadVisual(): void {
@@ -1263,7 +1474,7 @@ class VoidkickGame {
     }
   }
 
-  private completeSoloLevel(): void {
+  private freezeForResults(): void {
     this.isVictory = true;
     this.isPlaying = false;
     this.weapons.isTriggerHeld = false;
@@ -1272,29 +1483,21 @@ class VoidkickGame {
     this.audio.playVictory();
     this.audio.updateWind(0);
     document.exitPointerLock?.();
+  }
+
+  private completeSoloLevel(): void {
+    this.freezeForResults();
 
     const finalTime = Math.max(0.001, this.runTimer);
     const isNewPB = this.savePB(this.currentLevel.id, finalTime);
     if (isNewPB) this.ghost.saveRecord(finalTime, this.player);
+    this.stats.finish({ seconds: finalTime, result: 'finish', isRecord: isNewPB });
     this.updatePBDisplay();
 
-    const medals = this.currentLevel.medals;
+    const medal = rankMedal(finalTime, this.currentLevel.medals);
     const elMedal = document.getElementById('vic-medal')!;
-    elMedal.classList.remove('hidden');
-    elMedal.className = 'medal';
-    if (finalTime <= medals.gold) {
-      elMedal.textContent = 'S';
-      elMedal.classList.add('gold');
-    } else if (finalTime <= medals.silver) {
-      elMedal.textContent = 'A';
-      elMedal.classList.add('silver');
-    } else if (finalTime <= medals.bronze) {
-      elMedal.textContent = 'B';
-      elMedal.classList.add('bronze');
-    } else {
-      elMedal.textContent = 'C';
-      elMedal.classList.add('clear');
-    }
+    elMedal.textContent = medal.letter;
+    elMedal.className = `medal ${medal.className}`;
 
     const modeTag = this.soloMode.toUpperCase();
     document.getElementById('vic-title')!.textContent =
@@ -1305,7 +1508,9 @@ class VoidkickGame {
       : `PB ${(this.getPB(this.currentLevel.id) ?? finalTime).toFixed(3)}s`;
     document.getElementById('vic-mp-board')!.classList.add('hidden');
 
-    (document.getElementById('btn-retry') as HTMLButtonElement).disabled = false;
+    const btnRetry = document.getElementById('btn-retry') as HTMLButtonElement;
+    btnRetry.disabled = false;
+    btnRetry.classList.remove('hidden');
     const btnNext = document.getElementById('btn-next') as HTMLButtonElement;
     btnNext.disabled = false;
     const isLast = this.currentLevelIndex === LEVELS.length - 1;
@@ -1315,15 +1520,8 @@ class VoidkickGame {
   }
 
   private showMultiplayerWinner(winnerName: string, players: MpPlayerInfo[]): void {
-    this.isVictory = true;
-    this.isPlaying = false;
-    this.weapons.isTriggerHeld = false;
-    this.weapons.setAiming(false);
-    this.syncAimUI();
+    this.freezeForResults();
     this.elCountdown.classList.add('hidden');
-    this.audio.playVictory();
-    this.audio.updateWind(0);
-    document.exitPointerLock?.();
 
     document.getElementById('vic-title')!.textContent =
       `CORRIDA // ${this.currentLevel.code} ${this.currentLevel.name}`;
@@ -1337,6 +1535,7 @@ class VoidkickGame {
 
     const btnRetry = document.getElementById('btn-retry') as HTMLButtonElement;
     const btnNext = document.getElementById('btn-next') as HTMLButtonElement;
+    btnRetry.classList.remove('hidden');
     btnRetry.disabled = !this.mp.isHost;
     btnNext.disabled = !this.mp.isHost;
     btnRetry.innerHTML = this.mp.isHost ? '<kbd>R</kbd> REVANCHE' : 'AGUARDANDO HOST';
@@ -1482,6 +1681,16 @@ class VoidkickGame {
     this.elVoidFlash.animate([{ opacity: 1 }, { opacity: 0 }], FALL_FLASH_MS);
   }
 
+  private trackStats(dt: number): void {
+    const hasStarted =
+      this.stats.isAttemptCounted ||
+      (this.gameMode === 'multiplayer' ? !this.player.freezeControls : this.player.hasMovedOrShot);
+    if (!hasStarted) return;
+    // No Multiplayer a corrida segue com o menu aberto: a tentativa conta, o tempo não.
+    if (this.isPlaying) this.stats.track(dt, this.player.vel.length());
+    else this.stats.track(0, 0);
+  }
+
   private animate = (now: number): void => {
     requestAnimationFrame(this.animate);
     const dt = Math.min((now - this.lastTime) / 1000, 0.05);
@@ -1527,6 +1736,9 @@ class VoidkickGame {
       }
     }
 
+    // Sair da sala e perder a conexão têm vários caminhos: o estado cobre todos.
+    if (this.gameMode === 'multiplayer' && !this.mp.isConnected) this.stats.abandonAttempt();
+
     const runSimulation =
       (this.isPlaying && !this.isVictory) ||
       (this.gameMode === 'multiplayer' && this.mp.isConnected && this.mp.phase === 'racing' && !this.isVictory);
@@ -1545,6 +1757,7 @@ class VoidkickGame {
         {
           onJump: (isWallJump) => {
             this.audio.playJump(isWallJump);
+            this.stats.countJump();
           },
           onSurfaceTouch: (_isNewTouch, normal) => {
             if (!wasTouching) this.emitLandingDust(normal);
@@ -1559,11 +1772,13 @@ class VoidkickGame {
         startStageTime
       );
 
+      this.trackStats(dt);
       this.syncBlockMeshes();
       this.emitSlideSparks(dt);
       this.routeMarkers.update(dt, this.player.pos);
 
-      if (this.gameMode !== 'multiplayer' && this.player.hasMovedOrShot) {
+      const isTimedRun = this.gameMode !== 'multiplayer' && !this.isEndlessStage;
+      if (isTimedRun && this.player.hasMovedOrShot) {
         this.runTimer += dt;
         this.elTimer.textContent = this.runTimer.toFixed(3).padStart(6, '0');
         this.ghost.record(this.runTimer, this.player);
@@ -1587,9 +1802,11 @@ class VoidkickGame {
 
       // Void fall -> back to start!
       if (this.player.pos.y < this.currentLevel.voidY) {
+        this.stats.countFall();
         if (this.gameMode === 'multiplayer') {
           if (this.lastAttacker) {
-            this.mp.reportVoidKO(this.lastAttacker.name, this.lastAttacker.weapon);
+            const { name, weapon, id } = this.lastAttacker;
+            this.mp.reportVoidKO(name, weapon, id);
           }
           // Multiplayer: ONLY reset the fallen player back to start (moving blocks & rivals keep racing!)
           this.respawnPlayerAtStart();
@@ -1603,10 +1820,14 @@ class VoidkickGame {
       if (this.player.pos.distanceTo(this.goalPosition) <= this.currentLevel.goalRadius + 0.65) {
         if (this.gameMode === 'multiplayer') {
           this.mp.notifyLocalGoalReached();
+        } else if (this.isEndlessStage) {
+          this.advanceEndlessRoom();
         } else {
           this.completeSoloLevel();
         }
       }
+
+      if (this.isEndlessStage) this.updateEndlessClock(dt);
 
       const speedMs = this.player.vel.length();
       this.showSpeed(Math.round(speedMs * 3.6));
@@ -1615,7 +1836,8 @@ class VoidkickGame {
       this.showSurfaceContact();
     } else {
       const previewTime = now * 0.001;
-      updateOBBBlocksMotion(this.obbBlocks, previewTime);
+      // Na pausa, as plataformas ficam onde a corrida parou.
+      updateOBBBlocksMotion(this.obbBlocks, this.isRunPaused ? this.stageTime : previewTime);
       this.syncBlockMeshes();
       this.audio.updateWind(0);
     }
@@ -1623,6 +1845,9 @@ class VoidkickGame {
     if (this.elMenu.classList.contains('visible') || this.elMp.classList.contains('visible')) {
       this.weaponPreviewer.renderFrame(dt);
     }
+
+    // Uma sala por quadro: a geração à frente não trava a corrida.
+    if (this.isEndlessStage) this.endless.fillBuffer();
 
     // Sync P2P Multiplayer avatars & packets even while menu is open during an active race!
     if (this.gameMode === 'multiplayer' && this.mp.isConnected) {

@@ -57,9 +57,15 @@ export interface MultiplayerCallbacks {
     impulse: THREE.Vector3,
     stunSec: number,
     attackerName: string,
-    weapon: WeaponId
+    weapon: WeaponId,
+    attackerId: string
   ) => void;
-  onKillFeed: (attackerName: string, victimName: string, weapon: WeaponId) => void;
+  onKillFeed: (
+    attackerName: string,
+    victimName: string,
+    weapon: WeaponId,
+    attackerId: string
+  ) => void;
   onRaceWinner: (winnerId: string, winnerName: string, players: MpPlayerInfo[]) => void;
   onRemoteTeleport?: (from: THREE.Vector3, color: string) => void;
 }
@@ -436,7 +442,8 @@ export class MultiplayerManager {
             new THREE.Vector3(...pkt.imp),
             pkt.stun,
             pkt.attackerName,
-            pkt.weapon
+            pkt.weapon,
+            pkt.attackerId
           );
         } else {
           const targetConn = this.clientConns.get(pkt.targetId);
@@ -445,7 +452,7 @@ export class MultiplayerManager {
         break;
       }
       case 'void_ko': {
-        this.callbacks.onKillFeed(pkt.attackerName, pkt.victimName, pkt.weapon);
+        this.callbacks.onKillFeed(pkt.attackerName, pkt.victimName, pkt.weapon, pkt.attackerId);
         this.broadcastFromHost(pkt, senderId);
         break;
       }
@@ -496,13 +503,14 @@ export class MultiplayerManager {
             new THREE.Vector3(...pkt.imp),
             pkt.stun,
             pkt.attackerName,
-            pkt.weapon
+            pkt.weapon,
+            pkt.attackerId
           );
         }
         break;
       }
       case 'void_ko': {
-        this.callbacks.onKillFeed(pkt.attackerName, pkt.victimName, pkt.weapon);
+        this.callbacks.onKillFeed(pkt.attackerName, pkt.victimName, pkt.weapon, pkt.attackerId);
         break;
       }
       case 'winner': {
@@ -572,15 +580,16 @@ export class MultiplayerManager {
     }
   }
 
-  public reportVoidKO(attackerName: string, weapon: WeaponId): void {
+  public reportVoidKO(attackerName: string, weapon: WeaponId, attackerId: string): void {
     if (!this.isConnected) return;
     const pkt: MpPacket = {
       t: 'void_ko',
       victimName: this.localName,
+      attackerId,
       attackerName,
       weapon,
     };
-    this.callbacks.onKillFeed(attackerName, this.localName, weapon);
+    this.callbacks.onKillFeed(attackerName, this.localName, weapon, attackerId);
     if (this.isHost) {
       this.broadcastFromHost(pkt);
     } else if (this.hostConn?.open) {

@@ -258,7 +258,7 @@ describe('task 06 comp. 3: quem nao esta na lista', () => {
     ['shot', { t: 'shot', id: 'intruso', w: 'pistol', o: [0, 0, 0], e: [[100, 0, 0]] }],
     ['knock no host', knock('host')],
     ['knock em outro', knock('alice')],
-    ['void_ko', { t: 'void_ko', victimName: 'ALICE', attackerName: 'X', weapon: 'pistol' }],
+    ['void_ko', { t: 'void_ko', victimName: 'ALICE', attackerName: 'X', attackerId: 'intruso', weapon: 'pistol' }],
     ['claim_win', { t: 'claim_win', id: 'intruso' }],
     ['set_color', { t: 'set_color', color: MAGENTA }],
   ])('o host ignora %s', async (_name, sent) => {
@@ -290,7 +290,7 @@ describe('task 06 comp. 3: quem nao esta na lista', () => {
     const ninth = join(host, 'nono');
 
     ninth.emit('data', { t: 'claim_win', id: 'nono' });
-    ninth.emit('data', { t: 'void_ko', victimName: 'A', attackerName: 'B', weapon: 'pistol' });
+    ninth.emit('data', { t: 'void_ko', victimName: 'A', attackerName: 'B', attackerId: 'nono', weapon: 'pistol' });
 
     expect(host.callbacks.onKillFeed).not.toHaveBeenCalled();
     expect(sentTypes(conns[0])).not.toContain('void_ko');

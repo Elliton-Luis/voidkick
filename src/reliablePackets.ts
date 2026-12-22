@@ -30,7 +30,13 @@ export type MpPacket =
       stun: number;
       weapon: WeaponId;
     }
-  | { t: 'void_ko'; victimName: string; attackerName: string; weapon: WeaponId }
+  | {
+      t: 'void_ko';
+      victimName: string;
+      attackerId: string;
+      attackerName: string;
+      weapon: WeaponId;
+    }
   | { t: 'claim_win'; id: string }
   | { t: 'winner'; winnerId: string; winnerName: string; players: MpPlayerInfo[] };
 
@@ -106,9 +112,10 @@ const PACKET_CHECKS: Record<MpPacket['t'], (p: Record<string, unknown>) => boole
     isText(p.id) && isWeapon(p.w) && isVector(p.o) &&
     Array.isArray(p.e) && p.e.length <= MAX_TRACES_PER_SHOT && p.e.every(isVector),
   knock: (p) =>
-    isText(p.targetId) && isText(p.attackerName) && isKnockImpulse(p.imp) &&
+    isText(p.targetId) && isText(p.attackerId) && isText(p.attackerName) && isKnockImpulse(p.imp) &&
     isKnockStun(p.stun) && isWeapon(p.weapon),
-  void_ko: (p) => isText(p.victimName) && isText(p.attackerName) && isWeapon(p.weapon),
+  void_ko: (p) =>
+    isText(p.victimName) && isText(p.attackerId) && isText(p.attackerName) && isWeapon(p.weapon),
   claim_win: () => true,
   winner: (p) => isText(p.winnerId) && isText(p.winnerName) && isPlayerList(p.players),
 };

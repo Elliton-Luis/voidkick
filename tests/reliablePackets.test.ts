@@ -64,3 +64,24 @@ describe('comportamento 21: fase de roster e start_race', () => {
     expect(parseReliablePacket(startRace(levelIndex))).toBeNull();
   });
 });
+
+describe('task 14 comp. 20: attackerId do empurrao e da queda', () => {
+  const voidKo = { t: 'void_ko', victimName: 'BRUNO', attackerName: 'ALICE', weapon: 'sniper', attackerId: 'alice' };
+
+  it('aceita a queda com o id', () => {
+    expect(parseReliablePacket(voidKo)).toMatchObject(voidKo);
+  });
+
+  it.each<[string, unknown]>([
+    ['ausente', undefined],
+    ['null', null],
+    ['numero', 7],
+    ['objeto', {}],
+  ])('recusa a queda com o id %s', (_name, attackerId) => {
+    expect(parseReliablePacket({ ...voidKo, attackerId })).toBeNull();
+  });
+
+  it.each([undefined, 7])('recusa o empurrao com o id %s', (attackerId) => {
+    expect(parseReliablePacket({ ...knock([1, 2, 3], 1), attackerId })).toBeNull();
+  });
+});

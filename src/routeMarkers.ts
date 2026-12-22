@@ -6,6 +6,8 @@ import { BlockDef, ThemeMode } from './types';
 const CHECKPOINT_REACH = 4;
 const CHECKPOINT_SPIN = 0.9;
 const ARROW_AXIS = new THREE.Vector3(0, 1, 0);
+// Modelo compartilhado: só as cópias são juntadas na seta da fase.
+const UNIT_ARROW = new THREE.ConeGeometry(0.85, 2.2, 4);
 
 interface RouteMaterials {
   arrow: THREE.MeshBasicMaterial;
@@ -38,7 +40,8 @@ function createArrowsGeometry(arrows: RouteArrow[]): THREE.BufferGeometry {
   const direction = new THREE.Vector3();
   const cones = arrows.map((arrow) => {
     rotation.setFromUnitVectors(ARROW_AXIS, direction.set(...arrow.direction));
-    return new THREE.ConeGeometry(0.85, 2.2, 4)
+    return new THREE.BufferGeometry()
+      .copy(UNIT_ARROW)
       .applyQuaternion(rotation)
       .translate(...arrow.position);
   });

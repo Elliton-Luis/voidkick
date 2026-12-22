@@ -1,0 +1,77 @@
+# Modo Infinito e estatísticas: o que mudou e por quê
+Contratos: `docs/tasks/11` a `14`.
+
+## 1. Gerador de salas (task 11)
+**Antes:** só existiam as 10 fases escritas à mão. **Agora:** uma seed monta uma sala nova a cada vitória.
+
+```ts
+// src/endlessRoom.ts
+const random = createSeededRandom(mixSeed(runSeed, roomNumber)); // a seed da corrida + o número da sala decidem tudo
+const x = pickBetween(random, -sideLimit, sideLimit);            // sai da linha central até a margem (20% no começo, 50% da sala 21 em diante)
+const z = routeEndZ - gap - measureSpan(blocks, 2).max;          // o vão conta da borda já com giro e oscilação: blocos nunca se tocam
+```
+
+- **Formatos:** 8, com medidas tiradas das 10 fases. Cada um varia de 0,8 a 1,25 vez em largura e comprimento.
+- **Sem conferência de alcance**, por decisão do usuário: "na pratica nenhum pulo é impossivel, a sniper resolve". Um teste com a física real vence todos os vãos das salas 1, 8, 21 e 60, em 2 seeds.
+- **Descartado:** o Worker. Uma sala custa 0,06 ms em média.
+- **Multiplayer futuro:** o líder só precisa enviar a seed.
+
+## 2. O modo (task 12)
+```ts
+// src/endlessRun.ts
+this.secondsLeft = Math.min(ENDLESS_MAX_SECONDS, before + earned); // o bônus nunca passa de 90 s no relógio
+this.currentRoom =
+  this.roomsAhead.shift() ??                                      // usa a sala já pronta (5 à frente)
+  generateEndlessRoom(this.runSeed, this.clearedCount + 1);       // sem sala pronta, gera na hora: o resultado é o mesmo
+```
+
+- **Relógio:** começa em 60 s e só anda depois do primeiro movimento em cada sala. O bônus por formato cai de 5,0 s para 2,6 s até a sala 25.
+- **Recorde:** o jogo grava a cada sala vencida. Fechar a aba não o apaga.
+- **Pausa:** ESC guarda a corrida, e `CONTINUAR` retoma do ponto exato.
+- **Armas e física:** as do Speed. `weapons.ts` e `player.ts` não mudaram.
+
+**Defeito antigo corrigido:** o Chrome recusa prender o mouse por cerca de 1 s depois do ESC. O jogo seguia sem mira.
+```ts
+// src/main.ts
+document.addEventListener('pointerlockerror', () => {
+  if (this.isPlaying && this.gameMode !== 'multiplayer') this.pauseRun(); // no solo, a recusa vira pausa
+});
+```
+
+## 3. Malhas mais baratas (task 13)
+**Antes:** o jogo recalculava as arestas de cada caixa, duas vezes por bloco. **Agora:** ele calcula uma vez e copia com a escala do bloco.
+```ts
+// src/unitShapes.ts
+const UNIT_BOX_EDGES = new THREE.EdgesGeometry(UNIT_BOX);              // a conta cara roda uma vez, ao abrir o jogo
+return scalePositions(UNIT_BOX_EDGES.clone(), x, y, z);                // cada bloco copia e multiplica os vértices
+```
+A troca de sala caiu de 8,5 para 5,6 ms (mediana, Chromium). Nas 10 fases, a geometria é idêntica à anterior, com diferença 0 em 464.864 valores.
+
+## 4. Estatísticas (task 14)
+**Antes:** só os recordes ficavam gravados. **Agora:** a chave `voidkick_stats_v1` guarda as contagens e as 50 últimas partidas.
+```ts
+// src/playerStats.ts
+if (!attempt.isCounted) {       // só o primeiro quadro com movimento conta a tentativa
+  attempt.isCounted = true;
+  map.attempts++;
+}
+```
+
+- **Gravação:** ao concluir, pausar, abrir um menu ou esconder a aba. Nunca por quadro.
+- **Recordes antigos:** continuam nas chaves de antes. A tela só os lê.
+- **Dado estragado:** `src/statsParsing.ts` zera o campo ruim e mantém os bons.
+- **Rede:** nenhuma estatística sai do navegador.
+
+## Sobra algo solto? Abre brecha?
+- Nada fica solto: a corrida abandonada com sala vencida entra no histórico.
+- Quem abre as ferramentas do navegador consegue mudar os próprios números. Eles não valem para mais ninguém.
+
+## Limites conhecidos
+- Limpar os dados do site apaga recordes e estatísticas.
+- Duas abas abertas ao mesmo tempo gravam uma por cima da outra.
+- Todos na sala precisam da mesma versão do jogo: o aviso de derrubada ganhou um campo.
+- `src/main.ts` passa do limite de 200 linhas, exceção já aceita.
+
+## O que ficou sem prova
+- Ninguém jogou o Infinito de verdade: a dificuldade e o tempo do relógio são estimativas.
+- A pausa e a captura do mouse com ESC e mouse reais.

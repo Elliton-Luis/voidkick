@@ -48,8 +48,11 @@ function createToast(element: HTMLElement): (text: string) => void {
   };
 }
 
-/** Liga os botões de som de todos os menus e a tecla M ao mesmo estado. */
-export function setupSoundControls(audio: SynthAudio, isInGame: () => boolean): void {
+/** Liga os botões de som de todos os menus e a tecla M ao mesmo estado. Devolve o aviso do HUD. */
+export function setupSoundControls(
+  audio: SynthAudio,
+  isInGame: () => boolean
+): (text: string) => void {
   const settings = loadSoundSettings(localStorage);
   const sets = Array.from(document.querySelectorAll<HTMLElement>('.sound-controls'), createControls);
   const showToast = createToast(document.getElementById('sound-toast')!);
@@ -84,4 +87,5 @@ export function setupSoundControls(audio: SynthAudio, isInGame: () => boolean): 
 
   audio.applySettings(settings);
   showControlState(sets, settings);
+  return showToast;
 }

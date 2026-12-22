@@ -460,12 +460,12 @@ describe('comportamento 14: eventos no canal confiavel', () => {
     conn.emit('data', { t: 'start_race', levelIndex: 0 });
 
     mp.sendKnockback('rival', new THREE.Vector3(1, 2, 3), 0.4, 'smg');
-    mp.reportVoidKO('rival', 'smg');
+    mp.reportVoidKO('rival', 'smg', 'rival-id');
     mp.notifyLocalGoalReached();
 
     expect(conn.send.mock.calls.map(([sent]) => sent)).toEqual([
       { t: 'knock', targetId: 'rival', attackerId: 'me', attackerName: 'ME', imp: [1, 2, 3], stun: 0.4, weapon: 'smg' },
-      { t: 'void_ko', victimName: 'ME', attackerName: 'rival', weapon: 'smg' },
+      { t: 'void_ko', victimName: 'ME', attackerName: 'rival', weapon: 'smg', attackerId: 'rival-id' },
       { t: 'claim_win', id: 'me' },
     ]);
     expect(channel.send).not.toHaveBeenCalled();
@@ -484,6 +484,45 @@ describe('comportamento 14: eventos no canal confiavel', () => {
       { t: 'winner', winnerId: 'bruno', winnerName: 'BRUNO' },
     ]);
     expect(a.channel.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('task 14 comp. 20: derrubada pelo id', () => {
+  const KO = { t: 'void_ko', victimName: 'SAME', attackerName: 'SAME', weapon: 'smg', attackerId: 'bruno' };
+
+  it('o aviso da propria vitima leva o id do atacante', async () => {
+    const { mp, callbacks } = await openClient();
+
+    mp.reportVoidKO('ME', 'smg', 'rival');
+
+    expect(callbacks.onKillFeed).toHaveBeenCalledWith('ME', 'ME', 'smg', 'rival');
+  });
+
+  it('o host repassa o id, mesmo com nomes iguais', async () => {
+    const { callbacks, a, b } = await hostWithTwoClients();
+
+    a.conn.emit('data', KO);
+
+    expect(callbacks.onKillFeed).toHaveBeenCalledWith('SAME', 'SAME', 'smg', 'bruno');
+    expect(b.conn.send).toHaveBeenLastCalledWith(KO);
+  });
+
+  it('o cliente entrega o id recebido no aviso', async () => {
+    const { callbacks, conn } = await openClient();
+
+    conn.emit('data', KO);
+
+    expect(callbacks.onKillFeed).toHaveBeenCalledWith('SAME', 'SAME', 'smg', 'bruno');
+  });
+
+  it('a vitima recebe o id de quem empurrou', async () => {
+    const { mp, callbacks, conn } = await openClient();
+
+    conn.emit('data', {
+      t: 'knock', targetId: mp.localId, attackerId: 'rival', attackerName: 'ME', imp: [1, 2, 3], stun: 0.4, weapon: 'smg',
+    });
+
+    expect(callbacks.onLocalKnocked.mock.calls[0][4]).toBe('rival');
   });
 });
 

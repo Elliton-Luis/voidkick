@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createThemeMaterials, getBlockPalette, ThemeMaterials } from './levelMaterials';
 import { LevelDef, OBBBlock, ThemeMode } from './types';
+import { copyScaledBox, copyScaledBoxEdges } from './unitShapes';
 
 export interface LevelMeshes {
   root: THREE.Group;
@@ -25,12 +26,12 @@ function createTrim(
     material = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
     materials.trims.set(color, material);
   }
-  const box = new THREE.BoxGeometry(
+  const edges = copyScaledBoxEdges(
     Math.max(0.2, block.size.x * 0.84),
     block.size.y + 0.03,
     Math.max(0.2, block.size.z * 0.84)
   );
-  return new THREE.LineSegments(new THREE.EdgesGeometry(box), material);
+  return new THREE.LineSegments(edges, material);
 }
 
 function paintVertices(geometry: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
@@ -57,8 +58,8 @@ function addStaticBlocks(
   for (const block of blocks) {
     const palette = getBlockPalette(block.kind, false, theme);
     placement.compose(block.pos, block.quat, unitScale);
-    const box = createBoxGeometry(block);
-    const edge = new THREE.EdgesGeometry(box);
+    const box = copyScaledBox(block.size.x, block.size.y, block.size.z);
+    const edge = copyScaledBoxEdges(block.size.x, block.size.y, block.size.z);
     fills.push(paintVertices(box.applyMatrix4(placement), palette.fill));
     edges.push(paintVertices(edge.applyMatrix4(placement), palette.edge));
 
@@ -82,7 +83,8 @@ function createMovingBlock(
   const mesh = new THREE.Mesh(geometry, materials.movingFill);
   mesh.position.copy(block.pos);
   mesh.quaternion.copy(block.quat);
-  mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geometry), materials.movingEdge));
+  const edges = copyScaledBoxEdges(block.size.x, block.size.y, block.size.z);
+  mesh.add(new THREE.LineSegments(edges, materials.movingEdge));
   mesh.add(createTrim(block, getBlockPalette(block.kind, true, theme).edge, theme, materials));
 
   const band = new THREE.Mesh(
