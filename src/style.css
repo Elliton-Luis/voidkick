@@ -503,6 +503,11 @@ body.light-mode #void-flash {
   border: 1.5px solid transparent;
 }
 
+.weapon-tabs.compact .w-tab {
+  padding: 5px 6px;
+  white-space: nowrap;
+}
+
 .w-tab.active.sniper {
   color: var(--accent-violet);
   border-color: var(--accent-violet);
@@ -766,7 +771,7 @@ body.light-mode #void-flash {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 18px;
+  margin-bottom: 14px;
   gap: 12px;
   flex-wrap: wrap;
 }
@@ -810,41 +815,142 @@ body.light-mode #void-flash {
   gap: 10px;
 }
 
-.mode-switch {
-  display: inline-flex;
-  background: var(--tile-bg);
-  border: 1px solid var(--glass-border);
-  border-radius: 5px;
-  padding: 3px;
-  gap: 3px;
+/* Cartões de modo: pesam mais que os cartões de arma, porque definem a regra da corrida. */
+.mode-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
-.mode-btn {
+@media (max-width: 560px) {
+  .mode-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mode-card {
+  --m-accent: var(--accent-cyan);
   font-family: var(--mono);
-  font-size: 12.5px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  padding: 8px 16px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 11px 16px;
+  border: 2px solid var(--glass-border);
+  border-radius: 10px;
+  background: var(--tile-bg);
   color: var(--text-muted);
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 
-.mode-btn:hover {
+.mode-card[data-mode='speed'] {
+  --m-accent: var(--accent-orange);
+}
+
+.mode-card:hover,
+.mode-card:focus-visible {
+  border-color: var(--m-accent);
+  background: color-mix(in srgb, var(--m-accent) 8%, var(--tile-bg));
+}
+
+.mode-card:focus-visible {
+  outline: 2px solid var(--text-main);
+  outline-offset: 2px;
+}
+
+.mode-card.active {
+  border-color: var(--m-accent);
+  background: color-mix(in srgb, var(--m-accent) 18%, var(--tile-bg));
   color: var(--text-main);
+  box-shadow:
+    0 0 24px color-mix(in srgb, var(--m-accent) 30%, transparent),
+    inset 0 0 22px color-mix(in srgb, var(--m-accent) 14%, transparent);
 }
 
-.mode-btn.active[data-mode='contest'] {
-  background: var(--accent-cyan);
-  color: #ffffff;
+.mode-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
 }
 
-.mode-btn.active[data-mode='speed'] {
-  background: var(--accent-orange);
-  color: #ffffff;
+.mode-title {
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  line-height: 1.1;
+}
+
+.mode-card.active .mode-title,
+.mode-card:hover .mode-title,
+.mode-card:focus-visible .mode-title {
+  color: var(--m-accent);
+}
+
+.mode-selected {
+  visibility: hidden;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--m-accent);
+  color: var(--bg-page);
+}
+
+/* Os destaques do tema claro são médios: escurece o fundo para o texto chegar a 4,5:1. */
+body.light-mode .mode-selected {
+  background: color-mix(in srgb, var(--m-accent) 75%, var(--text-main));
+}
+
+.mode-card.active .mode-selected {
+  visibility: visible;
+}
+
+.mode-phrase {
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+
+.mode-text {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.mode-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.mode-tags span {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 2px 8px;
+  border-radius: 3px;
+  border: 1px solid var(--glass-border);
+}
+
+.mode-card.active .mode-tags span {
+  border-color: var(--m-accent);
+}
+
+.section-hint {
+  margin: 0 0 7px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+}
+
+#menu-overlay[data-solo-mode='contest'] .only-speed,
+#menu-overlay[data-solo-mode='speed'] .only-contest {
+  display: none;
 }
 
 .icon-btn {
@@ -1146,7 +1252,7 @@ body.light-mode .mp-room-code-big {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 11px;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .weapon-card {
@@ -1338,7 +1444,7 @@ body.light-mode .w-preview-canvas {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 9px;
-  margin-bottom: 18px;
+  margin-bottom: 14px;
 }
 
 @media (max-width: 920px) {
@@ -1359,14 +1465,13 @@ body.light-mode .w-preview-canvas {
   background: var(--tile-bg);
   border: 1.5px solid var(--glass-border);
   border-radius: 6px;
-  padding: 11px 13px;
+  padding: 8px 13px;
   cursor: pointer;
   transition: border-color 0.12s ease, background 0.12s ease, transform 0.1s ease;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  min-height: 92px;
-  gap: 6px;
+  gap: 3px;
 }
 
 .level-card:hover {

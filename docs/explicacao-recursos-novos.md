@@ -67,3 +67,22 @@ this.vel.z = x * sin + z * cos;
 - O fantasma não mostra a pose de slide.
 - Uma conexão que nunca pede para entrar fica aberta no host. Isso já existia.
 - Se o navegador bloquear todo o armazenamento, o jogo falha ao gravar. Isso já existia.
+
+## 09: todas as armas no Speed
+- **Antes:** o Speed usava as mesmas 2 armas escolhidas no Contest.
+- **Agora:** as 5 armas ficam na mão, com munição separada, nas teclas 1 a 5 ou na roda do mouse. O cartão do menu escolhe a arma inicial.
+- **Escolha:** uma lista por modo (`usableWeapons`). Pôr 5 armas no `loadout` apagaria a escolha de 2 armas do Contest e do Multiplayer.
+- **Trecho (`src/weapons.ts`):**
+```ts
+// no Speed valem as 5 armas; nos outros modos, só as 2 escolhidas
+return this.mode === 'speed' ? WEAPON_ORDER : this.loadout;
+```
+- **Trapaça fechada:** pausar e clicar num cartão recarregava as armas no meio do tempo. Agora o clique reinicia a corrida.
+- **Sem mudança:** recuo, munição, física, medalhas e recordes.
+
+## 10: clareza dos modos
+- **Antes:** o menu solo tinha um botão `CONTEST | SPEED`, sem dizer a diferença.
+- **Agora:** dois cartões mostram a regra e o objetivo de cada modo. O ativo tem a etiqueta `SELECIONADO`.
+- **Fases:** o cartão mostra `META S` sem recorde e `RECORDE` com recorde. Antes, `S < 18.5s` não explicava nada.
+- **Escolha:** os textos ficam sempre visíveis. Uma dica ao passar o mouse esconderia a informação de quem mais precisa dela.
+- **Sem prova automática:** as telas foram conferidas por captura, nos dois temas.

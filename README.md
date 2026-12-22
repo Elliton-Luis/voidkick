@@ -8,7 +8,7 @@ Propel yourself across floating monoliths and moving platforms over the void usi
 
 ## Modes
 - **SOLO · CONTEST:** Shared flight energy across equipped weapons + controlled aerodynamics.
-- **SOLO · SPEED:** Independent magazines and uncapped air momentum for pure speedrunning.
+- **SOLO · SPEED:** All 5 weapons at once (click a card to pick the starting one), independent magazines and uncapped air momentum for pure speedrunning.
 - **MULTIPLAYER RACE:** P2P rooms (WebRTC via PeerJS). No timer: first to the portal wins. Shoot rivals to knock them into the void; falling sends you back to the start.
 
 ## Arsenal
@@ -26,7 +26,7 @@ Propel yourself across floating monoliths and moving platforms over the void usi
 | `SHIFT` / `C` | Slide |
 | `LMB` | Fire / Recoil Boost / Push rivals |
 | `RMB` | Aim (sniper scope) |
-| `1-2` / `Scroll` | Switch Weapon |
+| `1-2` (Speed: `1-5`) / `Scroll` | Switch Weapon |
 | `R` | Restart (solo) / Respawn (multiplayer) |
 | `T` | Toggle Light / Dark Theme |
 | `M` | Mute / Unmute |

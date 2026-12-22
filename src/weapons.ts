@@ -254,6 +254,7 @@ export class WeaponSystem {
   private fireCooldownTimer = 0;
   private emptyClickCooldown = 0;
   private reloadLockoutTimer = 0;
+  private speedStartWeapon: WeaponId = 'revolver';
 
   public viewScene = new THREE.Scene();
   public viewCamera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.05, 10);
@@ -291,6 +292,14 @@ export class WeaponSystem {
     this.syncVisibleMesh();
   }
 
+  public get usableWeapons(): readonly WeaponId[] {
+    return this.mode === 'speed' ? WEAPON_ORDER : this.loadout;
+  }
+
+  public setSpeedStartWeapon(id: WeaponId): void {
+    this.speedStartWeapon = id;
+  }
+
   public setMode(mode: GameMode): void {
     this.mode = mode;
     this.reset();
@@ -312,7 +321,7 @@ export class WeaponSystem {
   public setLoadout(weapons: WeaponId[]): void {
     if (weapons.length === 0) return;
     this.loadout = weapons.slice(0, 2);
-    if (!this.loadout.includes(this.currentWeapon)) {
+    if (!this.usableWeapons.includes(this.currentWeapon)) {
       this.currentWeapon = this.loadout[0];
     }
     this.syncVisibleMesh();
@@ -370,7 +379,7 @@ export class WeaponSystem {
     for (const id of WEAPON_ORDER) {
       this.independentAmmo[id] = WEAPON_SPECS[id].maxAmmo;
     }
-    this.currentWeapon = this.loadout[0];
+    this.currentWeapon = this.mode === 'speed' ? this.speedStartWeapon : this.loadout[0];
     this.isAiming = false;
     this.adsBlend = 0;
     this.syncVisibleMesh();
@@ -383,19 +392,15 @@ export class WeaponSystem {
     this.clearFX();
   }
 
-  public switchLoadoutSlot(slotIndex?: number): boolean {
-    if (this.loadout.length === 0) return false;
-    let next: WeaponId;
-    if (slotIndex !== undefined) {
-      if (slotIndex < 0 || slotIndex >= this.loadout.length) return false;
-      next = this.loadout[slotIndex];
-    } else {
-      if (this.loadout.length < 2) return false;
-      const curIdx = this.loadout.indexOf(this.currentWeapon);
-      next = this.loadout[(curIdx + 1) % this.loadout.length];
+  public switchLoadoutSlot(slotIndex?: number, step: 1 | -1 = 1): boolean {
+    const slots = this.usableWeapons;
+    let index = slotIndex;
+    if (index === undefined) {
+      const current = slots.indexOf(this.currentWeapon);
+      index = (current + step + slots.length) % slots.length;
     }
-
-    if (next === this.currentWeapon) return false;
+    const next: WeaponId | undefined = slots[index];
+    if (!next || next === this.currentWeapon) return false;
     this.currentWeapon = next;
     this.adsBlend = 0;
     this.syncVisibleMesh();
@@ -409,7 +414,7 @@ export class WeaponSystem {
 
     if (!this.usesSharedCharge()) {
       let needsReload = false;
-      for (const id of this.loadout) {
+      for (const id of this.usableWeapons) {
         if (this.independentAmmo[id] < WEAPON_SPECS[id].maxAmmo) {
           needsReload = true;
         }

@@ -15,6 +15,7 @@ import { createOBBBlocks, updateOBBBlocksMotion } from './physics';
 import { PLAYER_FOOT_OFFSET, PLAYER_RADIUS, PlayerController } from './player';
 import { renderRosterChips, renderWinnerBoard } from './rosterView';
 import { RouteMarkers } from './routeMarkers';
+import { loadSpeedStartWeapon, saveSpeedStartWeapon } from './speedStartWeapon';
 import { GameMode, LevelDef, OBBBlock, RemotePlayerTarget, ThemeMode, WeaponId } from './types';
 import { WeaponMenuPreviewer } from './weaponPreview';
 import { FireOutcome, WEAPON_ORDER, WEAPON_SPECS, WeaponSystem } from './weapons';
@@ -37,7 +38,7 @@ const EFFECT_COLORS: Record<ThemeMode, { dust: number; explosion: number }> = {
 
 const WEAPON_UI_META: Record<WeaponId, { code: string; power: number }> = {
   sniper: { code: 'SNP', power: 5 },
-  revolver: { code: 'REV', power: 4 },
+  revolver: { code: 'RVL', power: 4 },
   shotgun: { code: 'SHG', power: 3 },
   pistol: { code: 'PST', power: 3 },
   smg: { code: 'SMG', power: 2 },
@@ -54,6 +55,7 @@ class VoidkickGame {
   private audio = new SynthAudio();
   private player = new PlayerController();
   private weapons: WeaponSystem;
+  private speedStartWeapon = loadSpeedStartWeapon();
   private weaponPreviewer = new WeaponMenuPreviewer();
   private mp: MultiplayerManager;
   private ghost: GhostRun;
@@ -178,6 +180,7 @@ class VoidkickGame {
 
     const savedLoadout = this.loadSavedLoadout();
     this.weapons = new WeaponSystem(this.scene, savedLoadout);
+    this.weapons.setSpeedStartWeapon(this.speedStartWeapon);
 
     const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
     if (savedTheme === 'light' || savedTheme === 'dark') {
@@ -312,6 +315,7 @@ class VoidkickGame {
       this.mp.preload();
     } else if (screen === 'solo') {
       this.setEffectiveMode(this.soloMode);
+      this.restartRun();
     }
 
     this.renderAllWeaponGrids();
@@ -334,6 +338,7 @@ class VoidkickGame {
     this.updateLevelBadge();
     this.updatePBDisplay();
     this.syncGhostTrack();
+    this.updateWeaponHUD();
   }
 
   private syncGhostTrack(): void {
@@ -491,14 +496,21 @@ class VoidkickGame {
     localStorage.setItem(MODE_STORAGE_KEY, mode);
     this.setEffectiveMode(mode);
     this.syncModeButtons();
+    this.renderAllWeaponGrids();
     this.renderAllLevelGrids();
     this.restartRun();
   }
 
   private syncModeButtons(): void {
-    document.querySelectorAll<HTMLButtonElement>('.mode-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.mode === this.soloMode);
+    document.querySelectorAll<HTMLButtonElement>('.mode-card').forEach((card) => {
+      const isActive = card.dataset.mode === this.soloMode;
+      card.classList.toggle('active', isActive);
+      card.setAttribute('aria-pressed', String(isActive));
     });
+    // O CSS escolhe os textos do menu solo por este atributo.
+    this.elMenu.dataset.soloMode = this.soloMode;
+    document.getElementById('solo-weapon-keys')!.textContent =
+      this.soloMode === 'speed' ? '1-5 / SCROLL' : '1-2 / SCROLL';
   }
 
   private updateLevelBadge(): void {
@@ -508,7 +520,7 @@ class VoidkickGame {
         `CORRIDA · SALA ${this.mp.roomCode || '----'} · ${Math.max(1, this.mp.players.length)}P`
       );
     } else {
-      const tag = this.soloMode === 'speed' ? 'SPD' : 'CNT';
+      const tag = this.soloMode.toUpperCase();
       this.elLevelName.textContent = `${this.currentLevel.code} // ${this.currentLevel.name} · ${tag}`;
     }
   }
@@ -523,12 +535,13 @@ class VoidkickGame {
   private renderWeaponCardsInto(container: HTMLElement): void {
     container.innerHTML = '';
     const loadout = this.weapons.loadout;
+    const picksSpeedStart = container === this.elWeaponSelect && this.soloMode === 'speed';
 
-    for (const id of WEAPON_ORDER) {
+    for (const [index, id] of WEAPON_ORDER.entries()) {
       const spec = WEAPON_SPECS[id];
       const meta = WEAPON_UI_META[id];
       const slotIdx = loadout.indexOf(id);
-      const isEquipped = slotIdx !== -1;
+      const isEquipped = picksSpeedStart || slotIdx !== -1;
 
       const card = document.createElement('div');
       card.className = 'weapon-card' + (isEquipped ? ' equipped' : '');
@@ -540,7 +553,10 @@ class VoidkickGame {
         barsHtml += `<span class="w-power-seg${isLit ? ' lit' : ''}"></span>`;
       }
 
-      const slotLabel = isEquipped ? `SLOT ${slotIdx + 1}` : 'OFF';
+      let slotLabel = isEquipped ? `SLOT ${slotIdx + 1}` : 'OFF';
+      if (picksSpeedStart) {
+        slotLabel = id === this.speedStartWeapon ? 'INICIAL' : `TECLA ${index + 1}`;
+      }
 
       card.innerHTML = `
         <div class="w-card-head">
@@ -560,11 +576,20 @@ class VoidkickGame {
       }
 
       card.addEventListener('click', () => {
-        this.toggleWeaponInLoadout(id);
+        if (picksSpeedStart) this.chooseSpeedStartWeapon(id);
+        else this.toggleWeaponInLoadout(id);
       });
 
       container.appendChild(card);
     }
+  }
+
+  private chooseSpeedStartWeapon(id: WeaponId): void {
+    this.speedStartWeapon = id;
+    saveSpeedStartWeapon(id);
+    this.weapons.setSpeedStartWeapon(id);
+    this.restartRun();
+    this.renderAllWeaponGrids();
   }
 
   private toggleWeaponInLoadout(clicked: WeaponId): void {
@@ -585,7 +610,9 @@ class VoidkickGame {
     }
 
     this.weapons.setLoadout(current);
-    this.weapons.reset();
+    // No solo, recarregar as armas sem zerar o cronômetro daria vantagem no tempo.
+    if (this.gameMode === 'multiplayer') this.weapons.reset();
+    else this.restartRun();
     this.saveLoadout();
     this.renderAllWeaponGrids();
     this.updateWeaponHUD();
@@ -612,8 +639,8 @@ class VoidkickGame {
       const footerInfo = isMpGrid
         ? 'CORRIDA PVP'
         : pb !== null
-          ? `PB ${pb.toFixed(2)}s`
-          : `S < ${lvl.medals.gold.toFixed(1)}s`;
+          ? `RECORDE ${pb.toFixed(3)}s`
+          : `META S: ${lvl.medals.gold.toFixed(1)}s`;
 
       card.innerHTML = `
         <div class="lvl-top">
@@ -744,7 +771,7 @@ class VoidkickGame {
     document.getElementById('btn-mp-theme')!.addEventListener('click', onTheme);
 
     // Solo mode switch
-    document.querySelectorAll<HTMLButtonElement>('.mode-btn').forEach((btn) => {
+    document.querySelectorAll<HTMLButtonElement>('.mode-card').forEach((btn) => {
       btn.addEventListener('click', () => {
         const m = btn.dataset.mode;
         if (m === 'speed' || m === 'contest') {
@@ -963,7 +990,7 @@ class VoidkickGame {
     window.addEventListener('wheel', (e) => {
       if (!this.isPlaying || this.isVictory) return;
       if (Math.abs(e.deltaY) > 0) {
-        if (this.weapons.switchLoadoutSlot()) {
+        if (this.weapons.switchLoadoutSlot(undefined, e.deltaY > 0 ? 1 : -1)) {
           this.syncAimUI();
           this.updateWeaponHUD();
         }
@@ -1040,13 +1067,11 @@ class VoidkickGame {
           }
           break;
         case 'Digit1':
-          if (this.weapons.switchLoadoutSlot(0)) {
-            this.syncAimUI();
-            this.updateWeaponHUD();
-          }
-          break;
         case 'Digit2':
-          if (this.weapons.switchLoadoutSlot(1)) {
+        case 'Digit3':
+        case 'Digit4':
+        case 'Digit5':
+          if (this.weapons.switchLoadoutSlot(Number(e.code.slice(-1)) - 1)) {
             this.syncAimUI();
             this.updateWeaponHUD();
           }
@@ -1207,20 +1232,25 @@ class VoidkickGame {
     const active = this.weapons.currentWeapon;
     const spec = WEAPON_SPECS[active];
     const currentAmmo = this.weapons.getAvailableShots(active);
-    const loadoutShots = this.weapons.loadout.map(
+    const slots = this.weapons.usableWeapons;
+    const slotShots = slots.map(
       (wId) => `${wId}:${this.weapons.getAvailableShots(wId)}`
     );
-    const shown = `${active}:${currentAmmo}|${loadoutShots.join('|')}`;
+    const shown = `${active}:${currentAmmo}|${slotShots.join('|')}`;
     if (shown === this.shownWeaponHUD) return;
     this.shownWeaponHUD = shown;
 
+    // Com as 5 armas, só o código curto cabe numa linha.
+    const isCompact = slots.length > 2;
+    this.elWeaponTabs.classList.toggle('compact', isCompact);
     this.elWeaponTabs.innerHTML = '';
-    this.weapons.loadout.forEach((wId, idx) => {
+    slots.forEach((wId, idx) => {
       const wSpec = WEAPON_SPECS[wId];
       const shots = this.weapons.getAvailableShots(wId);
       const tab = document.createElement('div');
       tab.className = `w-tab ${wId}` + (wId === active ? ' active' : '');
-      tab.textContent = `[${idx + 1}] ${wSpec.name} · ${shots}`;
+      const label = isCompact ? WEAPON_UI_META[wId].code : wSpec.name;
+      tab.textContent = `[${idx + 1}] ${label} · ${shots}`;
       this.elWeaponTabs.appendChild(tab);
     });
 
@@ -1266,7 +1296,7 @@ class VoidkickGame {
       elMedal.classList.add('clear');
     }
 
-    const modeTag = this.soloMode === 'speed' ? 'SPD' : 'CNT';
+    const modeTag = this.soloMode.toUpperCase();
     document.getElementById('vic-title')!.textContent =
       `${this.currentLevel.code} // ${this.currentLevel.name} · ${modeTag}`;
     document.getElementById('vic-time')!.textContent = `${finalTime.toFixed(3)}s`;

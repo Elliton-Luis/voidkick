@@ -105,13 +105,13 @@
           <button id="btn-go-solo" class="home-mode-btn solo" type="button">
             <span class="hm-icon">▶</span>
             <span class="hm-title">SOLO</span>
-            <span class="hm-sub">CONTEST &amp; SPEED</span>
+            <span class="hm-sub">CONTRA O RELÓGIO</span>
           </button>
 
           <button id="btn-go-mp" class="home-mode-btn mp" type="button">
             <span class="hm-icon">⚔</span>
             <span class="hm-title">MULTIPLAYER</span>
-            <span class="hm-sub">CORRIDA &amp; EMPURRÃO</span>
+            <span class="hm-sub">CORRIDA COM ATÉ 8 JOGADORES</span>
           </button>
         </div>
 
@@ -120,7 +120,7 @@
           <span><kbd>SPACE</kbd> WALL-JUMP</span>
           <span><kbd>LMB</kbd> TIRO / IMPULSO</span>
           <span><kbd>RMB</kbd> MIRAR</span>
-          <span><kbd>1-2 / SCROLL</kbd> ARMAS</span>
+          <span><kbd>1-5 / SCROLL</kbd> ARMAS</span>
           <span><kbd>T</kbd> TEMA</span>
           <span><kbd>M</kbd> SOM</span>
         </div>
@@ -137,17 +137,43 @@
             <h2>VOID<span>//</span>KICK</h2>
           </div>
           <div class="header-controls">
-            <div class="mode-switch" id="mode-switch">
-              <button type="button" class="mode-btn" data-mode="contest">CONTEST</button>
-              <button type="button" class="mode-btn" data-mode="speed">SPEED</button>
-            </div>
             <button id="btn-ghost" class="sec-btn small-btn" type="button">FANTASMA: ON</button>
             <div class="sound-controls"></div>
             <button id="btn-theme" class="icon-btn" type="button" title="Tema [T]">☀</button>
           </div>
         </div>
 
+        <div class="mode-cards" role="group" aria-label="MODO DE JOGO">
+          <button type="button" class="mode-card" data-mode="contest" aria-pressed="false">
+            <span class="mode-head">
+              <span class="mode-title">CONTEST</span>
+              <span class="mode-selected">SELECIONADO</span>
+            </span>
+            <span class="mode-phrase">CADA TIRO CONTA</span>
+            <span class="mode-text">Leve 2 armas. As duas gastam a mesma bateria.</span>
+            <span class="mode-tags"><span>2 ARMAS</span><span>BATERIA ÚNICA</span><span>VELOCIDADE CONTROLADA</span></span>
+          </button>
+          <button type="button" class="mode-card" data-mode="speed" aria-pressed="false">
+            <span class="mode-head">
+              <span class="mode-title">SPEED</span>
+              <span class="mode-selected">SELECIONADO</span>
+            </span>
+            <span class="mode-phrase">SÓ O TEMPO IMPORTA</span>
+            <span class="mode-text">Use as 5 armas, cada uma com a própria munição. O sniper esvazia todas.</span>
+            <span class="mode-tags"><span>5 ARMAS</span><span>RECUO +35%</span><span>VELOCIDADE LIVRE</span></span>
+          </button>
+        </div>
+
+        <p class="section-hint">
+          <span class="only-contest">ESCOLHA 2 ARMAS</span>
+          <span class="only-speed">AS 5 ARMAS ESTÃO LIBERADAS · CLIQUE NA QUE VOCÊ QUER USAR PRIMEIRO</span>
+        </p>
         <div id="weapon-select" class="weapon-grid"></div>
+        <p class="section-hint">
+          ESCOLHA A FASE · RECORDES DO
+          <span class="only-contest">CONTEST</span>
+          <span class="only-speed">SPEED</span>
+        </p>
         <div id="level-select" class="level-grid"></div>
 
         <div class="menu-footer">
@@ -157,7 +183,7 @@
             <span><kbd>SHIFT</kbd> SLIDE</span>
             <span><kbd>LMB</kbd> TIRO</span>
             <span><kbd>RMB</kbd> MIRAR</span>
-            <span><kbd>1-2 / SCROLL</kbd> ARMA</span>
+            <span><kbd id="solo-weapon-keys">1-2 / SCROLL</kbd> ARMA</span>
             <span><kbd>R</kbd> RESET</span>
             <span><kbd>M</kbd> SOM</span>
           </div>
@@ -226,6 +252,7 @@
         </div>
 
         <!-- Player's Personal Arsenal Choice (5 Weapons incl. SNIPER!) -->
+        <p class="section-hint">ESCOLHA 2 ARMAS</p>
         <div id="mp-weapon-select" class="weapon-grid"></div>
 
         <!-- Map Matrix (Host selects map) -->
