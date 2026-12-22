@@ -1,0 +1,106 @@
+import * as THREE from 'three';
+import { ObjectiveDef, ObjectiveKind, RemotePlayerTarget } from './types';
+
+export const TARGET_MAX_DISTANCE = 45;
+const CORE_PICKUP_RADIUS = 2.6;
+const TARGET_SCALE = 1.6;
+
+interface Objective {
+  def: ObjectiveDef;
+  id: string;
+  pos: THREE.Vector3;
+  isDone: boolean;
+}
+
+/** Estado dos objetivos da sala: o que falta, onde está cada alvo e o que o jogador cumpriu. */
+export class ObjectiveRun {
+  private objectives: Objective[] = [];
+  private aliveTargets: RemotePlayerTarget[] = [];
+  private segment = new THREE.Vector3();
+  private closest = new THREE.Vector3();
+
+  public load(defs: ObjectiveDef[]): void {
+    this.objectives = defs.map((def, index) => ({
+      def,
+      id: `objective-${index}`,
+      pos: new THREE.Vector3(),
+      isDone: false,
+    }));
+    this.reset();
+  }
+
+  public reset(): void {
+    for (const objective of this.objectives) {
+      objective.isDone = false;
+      objective.pos.set(...objective.def.pos);
+    }
+    this.listAliveTargets();
+  }
+
+  public update(from: THREE.Vector3, to: THREE.Vector3, stageTime: number): boolean {
+    let hasPickedCore = false;
+    for (const objective of this.objectives) {
+      if (objective.isDone) continue;
+      if (objective.def.kind === 'target') this.sway(objective, stageTime);
+      else if (this.isCrossed(objective.pos, from, to)) {
+        objective.isDone = true;
+        hasPickedCore = true;
+      }
+    }
+    return hasPickedCore;
+  }
+
+  public hitTarget(targetId: string, distance: number): 'done' | 'far' | 'ignored' {
+    const target = this.objectives.find(
+      (objective) => objective.id === targetId && objective.def.kind === 'target'
+    );
+    if (!target || target.isDone) return 'ignored';
+    if (distance > TARGET_MAX_DISTANCE) return 'far';
+    target.isDone = true;
+    this.listAliveTargets();
+    return 'done';
+  }
+
+  /** Só os alvos vivos. O array muda apenas quando um objetivo muda. */
+  public get targets(): RemotePlayerTarget[] {
+    return this.aliveTargets;
+  }
+
+  public get isComplete(): boolean {
+    return this.objectives.every((objective) => objective.isDone);
+  }
+
+  public countOf(kind: ObjectiveKind): { done: number; total: number } {
+    let done = 0;
+    let total = 0;
+    for (const objective of this.objectives) {
+      if (objective.def.kind !== kind) continue;
+      total++;
+      if (objective.isDone) done++;
+    }
+    return { done, total };
+  }
+
+  private listAliveTargets(): void {
+    this.aliveTargets = this.objectives
+      .filter((objective) => objective.def.kind === 'target' && !objective.isDone)
+      .map(({ id, pos }) => ({ id, pos, scale: TARGET_SCALE }));
+  }
+
+  private sway(objective: Objective, stageTime: number): void {
+    const { pos, sway } = objective.def;
+    if (!sway) return;
+    const phase = (stageTime / sway.period) * Math.PI * 2;
+    objective.pos.x = pos[0] + Math.sin(phase) * sway.distance;
+  }
+
+  /** O trecho percorrido no quadro conta: a velocidade alta não atravessa o núcleo. */
+  private isCrossed(point: THREE.Vector3, from: THREE.Vector3, to: THREE.Vector3): boolean {
+    this.segment.subVectors(to, from);
+    const lengthSq = this.segment.lengthSq();
+    const along = this.closest.subVectors(point, from).dot(this.segment);
+    const fraction = lengthSq > 0 ? THREE.MathUtils.clamp(along / lengthSq, 0, 1) : 0;
+    this.closest.copy(from).addScaledVector(this.segment, fraction);
+    return this.closest.distanceToSquared(point) <= CORE_PICKUP_RADIUS * CORE_PICKUP_RADIUS;
+  }
+}

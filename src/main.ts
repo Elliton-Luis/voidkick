@@ -11,13 +11,14 @@ import {
   showEndlessRecordPanel,
 } from './endlessScreen';
 import { GhostRun } from './ghostRun';
-import { isTextFieldFocused, setupSoundControls } from './soundControls';
+import { isTextFieldFocused, setupSoundControls, ShowToast } from './soundControls';
 import { LevelMeshBuilder } from './levelMeshes';
 import { mergeChildMeshesByMaterial } from './mergeMeshes';
 import { LEVELS } from './levels';
 import { rankMedal } from './medals';
 import { MovementEffects } from './movementEffects';
 import { MpPlayerInfo, MultiplayerManager } from './multiplayer';
+import { ObjectiveStage } from './objectiveStage';
 import { renderColorPicker } from './colorPicker';
 import { maskRoomCode } from './roomCodeMask';
 import { computeSpawnOffset } from './spawnGrid';
@@ -39,7 +40,6 @@ const MODE_STORAGE_KEY = 'void_recoil_mode';
 const NICK_STORAGE_KEY = 'voidkick_nick';
 const ROBOT_COLOR_STORAGE_KEY = 'voidkick_robot_color';
 const HIDE_CODE_STORAGE_KEY = 'voidkick_hide_code';
-const NO_TARGETS: RemotePlayerTarget[] = [];
 const FALL_EXPLOSION_DISTANCE = 3;
 const RIVAL_FALL_MARGIN = 10;
 const FALL_FLASH_MS = 400;
@@ -81,7 +81,8 @@ class VoidkickGame {
     readLevelBest: (mode, levelId) => this.getPB(levelId, mode),
     readEndlessBest: () => this.endless.best,
   });
-  private showToast: (text: string) => void;
+  private showToast: ShowToast;
+  private objectives: ObjectiveStage;
 
   private theme: ThemeMode = 'dark';
   private soloMode: SoloMode = 'contest';
@@ -111,6 +112,7 @@ class VoidkickGame {
   private movementEffects = new MovementEffects(this.scene);
   private routeMarkers = new RouteMarkers();
   private velocityBeforeUpdate = new THREE.Vector3();
+  private positionBeforeUpdate = new THREE.Vector3();
   private effectPoint = new THREE.Vector3();
   private effectVelocity = new THREE.Vector3();
   private effectColor = new THREE.Color();
@@ -203,6 +205,12 @@ class VoidkickGame {
     const ghostButton = document.getElementById('btn-ghost') as HTMLButtonElement;
     this.ghost = new GhostRun(this.scene, this.renderer, this.camera, ghostButton);
     this.showToast = setupSoundControls(this.audio, () => this.isPlaying);
+    this.objectives = new ObjectiveStage(
+      this.scene,
+      this.audio,
+      this.movementEffects,
+      this.showToast
+    );
 
     const savedLoadout = this.loadSavedLoadout();
     this.weapons = new WeaponSystem(this.scene, savedLoadout);
@@ -476,6 +484,7 @@ class VoidkickGame {
   private applyTheme(mode: ThemeMode, rebuildBlocks: boolean): void {
     this.theme = mode;
     this.ghost.setTheme(mode);
+    this.objectives.setTheme(mode);
     localStorage.setItem(THEME_STORAGE_KEY, mode);
     document.body.classList.toggle('light-mode', mode === 'light');
 
@@ -1181,13 +1190,12 @@ class VoidkickGame {
 
       if (e.button === 0) {
         this.weapons.isTriggerHeld = true;
-        const targets = this.gameMode === 'multiplayer' ? this.mp.getRemoteTargets() : NO_TARGETS;
         const outcome = this.weapons.fireOnce(
           this.player,
           this.camera,
           this.obbBlocks,
           this.audio,
-          targets
+          this.shotTargets
         );
         if (outcome.fired) {
           this.handleFireOutcome(outcome);
@@ -1356,6 +1364,7 @@ class VoidkickGame {
     this.stats.countShot(this.weapons.currentWeapon);
     this.syncAimUI();
     this.updateWeaponHUD();
+    if (this.objectives.handleShot(outcome.playerHits)) this.confirmHit();
 
     if (this.gameMode === 'multiplayer' && this.mp.isConnected) {
       this.mp.broadcastShot(outcome.traces);
@@ -1375,11 +1384,19 @@ class VoidkickGame {
           this.mp.sendKnockback(targetId, imp, spec.enemyStunSec, spec.id);
         });
 
-        this.audio.playHitConfirm();
-        this.hitmarkerTimer = 0.22;
-        this.elHitmarker.classList.add('active');
+        this.confirmHit();
       }
     }
+  }
+
+  private confirmHit(): void {
+    this.audio.playHitConfirm();
+    this.hitmarkerTimer = 0.22;
+    this.elHitmarker.classList.add('active');
+  }
+
+  private get shotTargets(): RemotePlayerTarget[] {
+    return this.gameMode === 'multiplayer' ? this.mp.getRemoteTargets() : this.objectives.targets;
   }
 
   private buildLevelMeshes(): void {
@@ -1392,6 +1409,7 @@ class VoidkickGame {
     this.goalPortalGroup = meshes.goalPortal;
     this.levelGroup.add(this.routeMarkers.build(this.currentLevel.blocks, this.theme));
     this.scene.add(this.levelGroup);
+    this.objectives.attachPortal(this.goalPortalGroup);
   }
 
   private syncBlockMeshes(): void {
@@ -1414,6 +1432,7 @@ class VoidkickGame {
     this.currentLevel = level;
     this.obbBlocks = createOBBBlocks(this.currentLevel.blocks);
     this.goalPosition.set(...this.currentLevel.goalPos);
+    this.objectives.load(this.currentLevel.objectives ?? []);
 
     this.buildLevelMeshes();
     this.voidGrid.position.y = this.currentLevel.voidY - 14;
@@ -1456,6 +1475,7 @@ class VoidkickGame {
     this.runTimer = 0;
     this.movementEffects.clear();
     this.routeMarkers.reset();
+    this.objectives.reset();
     updateOBBBlocksMotion(this.obbBlocks, 0);
     this.syncBlockMeshes();
     this.respawnPlayerAtStart();
@@ -1802,6 +1822,7 @@ class VoidkickGame {
 
       const wasTouching = this.player.isTouchingSurface;
       this.velocityBeforeUpdate.copy(this.player.vel);
+      this.positionBeforeUpdate.copy(this.player.pos);
       this.player.update(
         dt,
         this.obbBlocks,
@@ -1823,6 +1844,7 @@ class VoidkickGame {
         startStageTime
       );
 
+      this.objectives.update(this.positionBeforeUpdate, this.player.pos, this.stageTime);
       this.trackStats(dt);
       this.syncBlockMeshes();
       this.emitSlideSparks(dt);
@@ -1837,15 +1859,13 @@ class VoidkickGame {
 
       this.syncCamera(dt);
 
-      const remoteTargets =
-        this.gameMode === 'multiplayer' ? this.mp.getRemoteTargets() : NO_TARGETS;
       this.weapons.update(
         dt,
         this.player,
         this.camera,
         this.obbBlocks,
         this.audio,
-        remoteTargets,
+        this.shotTargets,
         (outcome) => {
           this.handleFireOutcome(outcome);
         }
@@ -1868,7 +1888,9 @@ class VoidkickGame {
       }
 
       // Check Goal Portal
-      if (this.player.pos.distanceTo(this.goalPosition) <= this.currentLevel.goalRadius + 0.65) {
+      const isAtPortal =
+        this.player.pos.distanceTo(this.goalPosition) <= this.currentLevel.goalRadius + 0.65;
+      if (this.objectives.tryPortal(isAtPortal)) {
         if (this.gameMode === 'multiplayer') {
           this.mp.notifyLocalGoalReached();
         } else if (this.isEndlessStage) {
@@ -1933,6 +1955,7 @@ class VoidkickGame {
     }
 
     this.syncCooldownHUD();
+    this.objectives.animate(dt, this.camera.position);
     this.movementEffects.update(dt);
     const isSoloRun = this.isPlaying && !this.isVictory && this.gameMode !== 'multiplayer';
     this.ghost.update(isSoloRun, this.runTimer, dt);

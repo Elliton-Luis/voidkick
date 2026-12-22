@@ -210,13 +210,16 @@ function raycastRemotePlayers(
     const py = origin.y + dir.y * proj;
     const pz = origin.z + dir.z * proj;
 
-    const clampedY = THREE.MathUtils.clamp(py, t.pos.y - halfHeight, t.pos.y + halfHeight);
+    const scale = t.scale ?? 1;
+    const radius = hitRadius * scale;
+    const reach = halfHeight * scale;
+    const clampedY = THREE.MathUtils.clamp(py, t.pos.y - reach, t.pos.y + reach);
     const dx = px - t.pos.x;
     const dy = py - clampedY;
     const dz = pz - t.pos.z;
     const distSq = dx * dx + dy * dy + dz * dz;
 
-    if (distSq <= hitRadius * hitRadius) {
+    if (distSq <= radius * radius) {
       bestDist = proj;
       best = {
         targetId: t.id,

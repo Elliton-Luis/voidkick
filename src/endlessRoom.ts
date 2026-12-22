@@ -1,4 +1,5 @@
 import { measureSpan } from './endlessExtents';
+import { measureRouteGaps, placeObjectives } from './endlessObjectives';
 import { buildShape, pickBetween, roundToCentimeters, SHAPE_UNLOCK_ROOM, ShapeId } from './endlessShapes';
 import { createSeededRandom, mixSeed, RandomSource } from './seededRandom';
 import { BlockDef, LevelDef } from './types';
@@ -65,17 +66,20 @@ function placeAfter(
   }));
 }
 
-function buildRoute(shapes: ShapeId[], layout: RoomLayout, random: RandomSource): BlockDef[] {
+/** A rota em grupos: a largada, um por formato e a chegada. */
+function buildRoute(shapes: ShapeId[], layout: RoomLayout, random: RandomSource): BlockDef[][] {
   const route: BlockDef[] = [{ pos: [0, 0, 0], size: [11, 1.8, 16], kind: 'start' }];
   let routeEndZ = measureSpan(route, 2).min;
+  const groups: BlockDef[][] = [[...route]];
   const append = (blocks: BlockDef[], hop: number): void => {
     const placed = placeAfter(blocks, routeEndZ, hop, layout, random);
     routeEndZ = measureSpan(placed, 2).min;
     route.push(...placed);
+    groups.push(placed);
   };
   shapes.forEach((shape, index) => append(buildShape(shape, random), index + 1));
   append([{ pos: [0, 0, 0], size: [14, 2, 14], kind: 'goal' }], shapes.length + 1);
-  return route;
+  return groups;
 }
 
 function describeLevel(roomNumber: number, blocks: BlockDef[]): LevelDef {
@@ -102,6 +106,8 @@ export function generateEndlessRoom(runSeed: number, roomNumber: number): Endles
   const hopCount = Math.min(MAX_HOPS, MIN_HOPS + Math.floor((roomNumber - 1) / ROOMS_PER_EXTRA_HOP));
   const risePerHop = pickBetween(random, 1 + 2 * difficulty, 3 + 3 * difficulty);
   const shapes = pickShapes(random, roomNumber, hopCount);
-  const blocks = buildRoute(shapes, { difficulty, risePerHop }, random);
-  return { level: describeLevel(roomNumber, blocks), hopCount, shapes };
+  const groups = buildRoute(shapes, { difficulty, risePerHop }, random);
+  const objectives = placeObjectives(runSeed, roomNumber, measureRouteGaps(groups));
+  const level = { ...describeLevel(roomNumber, groups.flat()), objectives };
+  return { level, hopCount, shapes };
 }

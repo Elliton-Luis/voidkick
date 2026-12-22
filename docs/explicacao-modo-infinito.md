@@ -88,6 +88,22 @@ const AIR_TURN_MAX_ANGLE = THREE.MathUtils.degToRad(150);  // era 120: curva mai
 ```
 Vale em todos os modos. A sniper continua sem controle no ar. Alternar teclas no ar já dava velocidade: no melhor caso simulado, 37,1 m/s em 4 s, contra 33,5 antes.
 
+## 7. Objetivos nas salas (task 18)
+**Problema:** o jogador voava por cima da sala direto ao portal. **Agora:** a partir da sala 4, o portal só abre depois do objetivo.
+```ts
+// src/objectiveStage.ts
+const isHeld = isInside && !this.run.isComplete; // dentro do portal, mas falta objetivo: não passa
+return isInside && !isHeld;                      // só passa com tudo cumprido
+```
+```ts
+// src/objectiveRun.ts
+if (distance > TARGET_MAX_DISTANCE) return 'far'; // acima de 45 m o acerto não vale: a sniper não resolve da largada
+```
+- **Lugar:** o núcleo e o alvo ficam na faixa vazia entre dois blocos seguidos. Por isso nunca nascem dentro de um bloco.
+- **Sorteio próprio:** `placeObjectives` usa outra sequência de números. As salas ficam com os mesmos blocos de antes.
+- **Outros modos:** a regra lê `LevelDef.objectives`. Uma fase sem essa lista tem o portal aberto, como sempre.
+- **Recorde:** recomeça em `voidkick_endless_best_v3`.
+
 ## Sobra algo solto? Abre brecha?
 - Nada fica solto: a corrida abandonada com sala vencida entra no histórico.
 - Quem abre as ferramentas do navegador consegue mudar os próprios números. Eles não valem para mais ninguém.

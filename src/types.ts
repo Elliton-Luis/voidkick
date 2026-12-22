@@ -35,6 +35,15 @@ export interface OBBBlock {
   angularVel: THREE.Vector3;
 }
 
+export type ObjectiveKind = 'core' | 'target';
+
+export interface ObjectiveDef {
+  kind: ObjectiveKind;
+  pos: [number, number, number];
+  /** Vaivém em X. */
+  sway?: { distance: number; period: number };
+}
+
 export interface LevelDef {
   id: string;
   index: number;
@@ -52,6 +61,8 @@ export interface LevelDef {
     bronze: number;
   };
   blocks: BlockDef[];
+  /** O portal só abre com todos cumpridos. */
+  objectives?: ObjectiveDef[];
 }
 
 export type WeaponId = 'sniper' | 'revolver' | 'shotgun' | 'pistol' | 'smg';
@@ -70,6 +81,8 @@ export interface RayHit {
 export interface RemotePlayerTarget {
   id: string;
   pos: THREE.Vector3;
+  /** Multiplica o raio e a meia altura do acerto. */
+  scale?: number;
 }
 
 export interface PlayerHitResult {

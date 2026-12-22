@@ -3,6 +3,8 @@ import { loadSoundSettings, saveSoundSettings, SoundSettings } from './soundSett
 
 const TOAST_MS = 1000;
 
+export type ShowToast = (text: string, durationMs?: number) => void;
+
 export function isTextFieldFocused(): boolean {
   const focused = document.activeElement;
   if (focused instanceof HTMLTextAreaElement) return true;
@@ -38,13 +40,13 @@ function showControlState(sets: ControlSet[], settings: SoundSettings): void {
   }
 }
 
-function createToast(element: HTMLElement): (text: string) => void {
+function createToast(element: HTMLElement): ShowToast {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  return (text) => {
+  return (text, durationMs = TOAST_MS) => {
     element.textContent = text;
     element.classList.remove('hidden');
     clearTimeout(timer);
-    timer = setTimeout(() => element.classList.add('hidden'), TOAST_MS);
+    timer = setTimeout(() => element.classList.add('hidden'), durationMs);
   };
 }
 
@@ -52,7 +54,7 @@ function createToast(element: HTMLElement): (text: string) => void {
 export function setupSoundControls(
   audio: SynthAudio,
   isInGame: () => boolean
-): (text: string) => void {
+): ShowToast {
   const settings = loadSoundSettings(localStorage);
   const sets = Array.from(document.querySelectorAll<HTMLElement>('.sound-controls'), createControls);
   const showToast = createToast(document.getElementById('sound-toast')!);

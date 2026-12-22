@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generateEndlessRoom } from '../src/endlessRoom';
 import {
   computeRoomBonus, ENDLESS_BEST_STORAGE_KEY, ENDLESS_BUFFER_SIZE, ENDLESS_MAX_SECONDS,
-  ENDLESS_START_SECONDS, EndlessRun,
+  ENDLESS_START_SECONDS, EndlessRun, OBJECTIVE_BONUS_SECONDS,
 } from '../src/endlessRun';
 
-const KEY = 'voidkick_endless_best_v2';
-const OLD_KEY = 'voidkick_endless_best';
+const KEY = 'voidkick_endless_best_v3';
+const OLD_KEYS = ['voidkick_endless_best_v2', 'voidkick_endless_best'];
 const SEED = 777;
 
 function memoryStorage(saved?: string) {
@@ -262,9 +262,9 @@ describe('task 12 comp. 6: recorde', () => {
 });
 
 describe('task 15: o recorde recomeca na chave nova', () => {
-  it('o valor da chave antiga e ignorado e fica onde esta', () => {
+  it.each(OLD_KEYS)('task 18 comp. 11: %s e ignorada e fica onde esta', (oldKey) => {
     const storage = memoryStorage();
-    storage.values.set(OLD_KEY, '40');
+    storage.values.set(oldKey, '40');
 
     const run = started(storage);
     const bestAtStart = run.best;
@@ -273,7 +273,7 @@ describe('task 15: o recorde recomeca na chave nova', () => {
     expect(bestAtStart).toBe(0);
     expect(run.finish()).toEqual({ roomsCleared: 1, isNewBest: true });
     expect(storage.values.get(KEY)).toBe('1');
-    expect(storage.values.get(OLD_KEY)).toBe('40');
+    expect(storage.values.get(oldKey)).toBe('40');
   });
 });
 
@@ -352,5 +352,48 @@ describe('task 12 comp. 24: finish', () => {
     expect(cleared(run, 2).finish()).toEqual({ roomsCleared: 2, isNewBest: false });
     run.start();
     expect(cleared(run, 3).finish()).toEqual({ roomsCleared: 3, isNewBest: true });
+  });
+});
+
+describe('task 18 comp. 10: bonus dos objetivos', () => {
+  /** Vence salas ate a sala pedida e deixa 1 s no relogio, longe do teto. */
+  function atRoom(number: number) {
+    const run = cleared(started(), number - 1);
+    run.startClock();
+    run.tick(run.timeLeft - 1);
+    return run;
+  }
+
+  it('cada objetivo vale 3 s', () => {
+    expect(OBJECTIVE_BONUS_SECONDS).toBe(3);
+  });
+
+  it('sala sem objetivo soma so o bonus de antes', () => {
+    expect(atRoom(3).clearRoom().bonus).toBeCloseTo(computeRoomBonus(3, 4), 10);
+  });
+
+  it('sala com um objetivo soma 3 s', () => {
+    const run = atRoom(4);
+    const { hopCount, level } = run.room;
+
+    expect(level.objectives?.length).toBe(1);
+    expect(run.clearRoom().bonus).toBeCloseTo(computeRoomBonus(4, hopCount) + 3, 10);
+  });
+
+  it('sala com dois objetivos soma 6 s', () => {
+    const number = Array.from({ length: 40 }, (_, i) => i + 12).find(
+      (n) => generateEndlessRoom(SEED, n).level.objectives?.length === 2,
+    )!;
+    const run = atRoom(number);
+
+    expect(run.clearRoom().bonus).toBeCloseTo(computeRoomBonus(number, generateEndlessRoom(SEED, number).hopCount) + 6, 10);
+  });
+
+  it('o teto de 90 s vale com o bonus do objetivo', () => {
+    const run = cleared(started(), 3);
+
+    run.clearRoom();
+
+    expect(run.timeLeft).toBe(90);
   });
 });
