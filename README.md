@@ -9,7 +9,7 @@ Propel yourself across floating monoliths and moving platforms over the void usi
 ## Modes
 - **SOLO · CONTEST:** Shared flight energy across equipped weapons + controlled aerodynamics.
 - **SOLO · SPEED:** All 5 weapons at once (click a card to pick the starting one), independent magazines and uncapped air momentum for pure speedrunning.
-- **SOLO · INFINITO (endless):** Freshly generated rooms, one after another, with the Speed arsenal and physics. A countdown starts at 60s; each cleared room adds time (less as you go, capped at 90s). Falling restarts the room while the clock runs. The record is the number of rooms cleared, saved after each one. ESC pauses and **CONTINUAR** resumes where you stopped. No ghost, no medals.
+- **SOLO · INFINITO (endless):** Freshly generated rooms, one after another, with 2 weapons of your choice and the Speed rules (independent magazines, +35% recoil, uncapped momentum; the sniper only pairs with the pistol). A countdown starts at 60s; each cleared room adds time (less as you go, capped at 90s). Falling restarts the room while the clock runs. The record is the number of rooms cleared, saved after each one. Once started, the countdown never stops: `Q` or ESC opens the weapon menu, and `Q` or **CONTINUAR** resumes where you stopped. A weapon swapped in comes empty until you touch a block. No ghost, no medals.
 - **MULTIPLAYER RACE:** P2P rooms (WebRTC via PeerJS). No timer: first to the portal wins. Shoot rivals to knock them into the void; falling sends you back to the start.
 
 ## Arsenal
@@ -28,6 +28,7 @@ Propel yourself across floating monoliths and moving platforms over the void usi
 | `LMB` | Fire / Recoil Boost / Push rivals |
 | `RMB` | Aim (sniper scope) |
 | `1-2` (Speed: `1-5`) / `Scroll` | Switch Weapon |
+| `Q` | Endless: open or close the weapon menu |
 | `R` | Restart (solo) / Respawn (multiplayer) |
 | `T` | Toggle Light / Dark Theme |
 | `M` | Mute / Unmute |

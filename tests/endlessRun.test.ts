@@ -5,7 +5,8 @@ import {
   ENDLESS_START_SECONDS, EndlessRun,
 } from '../src/endlessRun';
 
-const KEY = 'voidkick_endless_best';
+const KEY = 'voidkick_endless_best_v2';
+const OLD_KEY = 'voidkick_endless_best';
 const SEED = 777;
 
 function memoryStorage(saved?: string) {
@@ -165,17 +166,33 @@ describe('task 12 comp. 3: relogio', () => {
     expect(run.timeLeft).toBeCloseTo(50, 10);
   });
 
-  it('para em clearRoom e volta no proximo startClock', () => {
+  it('task 15 comp. 8: nao para em clearRoom, corre na sala nova sem outro startClock', () => {
     const run = started();
     run.startClock();
     run.tick(10);
     run.clearRoom();
 
     run.tick(5);
-    expect(run.timeLeft).toBeCloseTo(70, 10);
-    run.startClock();
-    run.tick(5);
+
     expect(run.timeLeft).toBeCloseTo(65, 10);
+  });
+
+  it('task 15 comp. 8: o tempo pode acabar na sala nova, antes de qualquer startClock nela', () => {
+    const run = started();
+    run.startClock();
+    run.clearRoom();
+
+    expect(run.tick(1000)).toBe(true);
+    expect(run.timeLeft).toBe(0);
+  });
+
+  it('task 15 comp. 8: clearRoom nao liga o relogio parado', () => {
+    const run = started();
+    run.clearRoom();
+
+    run.tick(5);
+
+    expect(run.timeLeft).toBeCloseTo(80, 10);
   });
 
   it('nunca fica negativo', () => {
@@ -241,6 +258,22 @@ describe('task 12 comp. 6: recorde', () => {
 
     expect(result).toEqual({ roomsCleared: 0, isNewBest: false });
     expect(storage.setItem).not.toHaveBeenCalled();
+  });
+});
+
+describe('task 15: o recorde recomeca na chave nova', () => {
+  it('o valor da chave antiga e ignorado e fica onde esta', () => {
+    const storage = memoryStorage();
+    storage.values.set(OLD_KEY, '40');
+
+    const run = started(storage);
+    const bestAtStart = run.best;
+    cleared(run, 1);
+
+    expect(bestAtStart).toBe(0);
+    expect(run.finish()).toEqual({ roomsCleared: 1, isNewBest: true });
+    expect(storage.values.get(KEY)).toBe('1');
+    expect(storage.values.get(OLD_KEY)).toBe('40');
   });
 });
 

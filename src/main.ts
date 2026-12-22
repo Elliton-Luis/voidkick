@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { SynthAudio } from './audio';
 import { disposeGeometries } from './disposeGeometries';
+import { equipEndlessWeapon, loadEndlessLoadout, saveEndlessLoadout } from './endlessLoadout';
 import { EndlessRun } from './endlessRun';
 import {
   clearEndlessClockAlert,
   fillEndlessGameOver,
-  formatEndlessRecord,
   formatRoomCleared,
   showEndlessClock,
+  showEndlessRecordPanel,
 } from './endlessScreen';
 import { GhostRun } from './ghostRun';
 import { isTextFieldFocused, setupSoundControls } from './soundControls';
@@ -358,6 +359,9 @@ class VoidkickGame {
 
   private setEffectiveMode(mode: GameMode): void {
     this.gameMode = mode;
+    // Antes do `setMode`: o reset dele já escolhe a arma da mão entre as liberadas.
+    const isEndless = mode !== 'multiplayer' && this.soloMode === 'endless';
+    this.equipSpeedWeapons(isEndless ? loadEndlessLoadout() : null);
     this.weapons.setMode(mode);
     this.player.mode = mode;
 
@@ -372,6 +376,12 @@ class VoidkickGame {
     this.updatePBDisplay();
     this.syncGhostTrack();
     this.updateWeaponHUD();
+  }
+
+  private equipSpeedWeapons(endlessPair: readonly WeaponId[] | null): void {
+    this.weapons.setSpeedWeapons(endlessPair);
+    // O Infinito começa com a primeira da dupla; o Speed, com a arma que o jogador escolheu.
+    this.weapons.setSpeedStartWeapon(endlessPair?.[0] ?? this.speedStartWeapon);
   }
 
   private syncGhostTrack(): void {
@@ -525,7 +535,7 @@ class VoidkickGame {
     return false;
   }
 
-  /** O Infinito usa as armas e a física do Speed. */
+  /** O Infinito usa a física do Speed. */
   private get soloWeaponMode(): 'contest' | 'speed' {
     return this.soloMode === 'contest' ? 'contest' : 'speed';
   }
@@ -539,7 +549,7 @@ class VoidkickGame {
     else this.restartRun();
   }
 
-  /** Corrida do Infinito parada por ESC, que `CONTINUAR` retoma. */
+  /** Corrida do Infinito com o menu aberto, que `CONTINUAR` retoma. O relógio segue. */
   private get isRunPaused(): boolean {
     return this.isEndlessRunUnderway && !this.isPlaying && !this.isVictory;
   }
@@ -566,7 +576,6 @@ class VoidkickGame {
   private endEndlessRun(isTimeOver = false): void {
     this.recordEndlessRun(isTimeOver);
     this.isEndlessRunUnderway = false;
-    this.weapons.setSpeedStartWeapon(this.speedStartWeapon);
   }
 
   private startEndlessRun(): void {
@@ -592,18 +601,33 @@ class VoidkickGame {
     const { bonus, room } = this.endless.clearRoom();
     this.stats.countRoom();
     this.applyLevel(room.level);
-    this.weapons.switchLoadoutSlot(WEAPON_ORDER.indexOf(heldWeapon));
+    this.weapons.switchLoadoutSlot(this.weapons.usableWeapons.indexOf(heldWeapon));
     this.syncAimUI();
     this.updateWeaponHUD();
     this.showToast(formatRoomCleared(room.level.code, bonus));
     this.audio.playCountdownBeep(true);
   }
 
-  private updateEndlessClock(dt: number): void {
+  private updateEndlessClock(elapsed: number): void {
     if (this.player.hasMovedOrShot) this.endless.startClock();
-    const isTimeOver = this.endless.tick(dt);
+    const isTimeOver = this.endless.tick(elapsed);
     showEndlessClock(this.endless.timeLeft, this.endless.best);
+    if (this.isRunPaused) this.syncEndlessRecordPanel();
     if (isTimeOver) this.finishEndlessRun();
+  }
+
+  private syncEndlessRecordPanel(): void {
+    const pausedTimeLeft = this.isRunPaused ? this.endless.timeLeft : null;
+    showEndlessRecordPanel(pausedTimeLeft, this.endless.best);
+  }
+
+  private toggleEndlessWeaponMenu(): void {
+    if (this.isVictory || this.activeScreen !== 'solo' || this.soloMode !== 'endless') return;
+    if (this.isRunPaused) this.lockPointerAndStart();
+    else if (!this.isPlaying) return;
+    // Com o mouse preso, a pausa vem pelo `pointerlockchange`.
+    else if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock();
+    else this.pauseRun();
   }
 
   private finishEndlessRun(): void {
@@ -612,6 +636,7 @@ class VoidkickGame {
     const result = this.endless.finish();
     fillEndlessGameOver(result, this.endless.best);
     showEndlessClock(this.endless.timeLeft, this.endless.best);
+    this.elMenu.classList.remove('visible');
     this.elVictory.classList.add('visible');
   }
 
@@ -637,7 +662,7 @@ class VoidkickGame {
     // O CSS escolhe os textos do menu solo por este atributo.
     this.elMenu.dataset.soloMode = this.soloMode;
     document.getElementById('solo-weapon-keys')!.textContent =
-      this.soloMode === 'contest' ? '1-2 / SCROLL' : '1-5 / SCROLL';
+      this.soloMode === 'speed' ? '1-5 / SCROLL' : '1-2 / SCROLL';
   }
 
   private updateLevelBadge(): void {
@@ -663,9 +688,10 @@ class VoidkickGame {
 
   private renderWeaponCardsInto(container: HTMLElement): void {
     container.innerHTML = '';
-    const loadout = this.weapons.loadout;
-    const picksSpeedStart =
-      container === this.elWeaponSelect && this.soloWeaponMode === 'speed';
+    const isSoloGrid = container === this.elWeaponSelect;
+    const picksSpeedStart = isSoloGrid && this.soloMode === 'speed';
+    const picksEndless = isSoloGrid && this.soloMode === 'endless';
+    const loadout = picksEndless ? this.weapons.usableWeapons : this.weapons.loadout;
 
     for (const [index, id] of WEAPON_ORDER.entries()) {
       const spec = WEAPON_SPECS[id];
@@ -707,6 +733,7 @@ class VoidkickGame {
 
       card.addEventListener('click', () => {
         if (picksSpeedStart) this.chooseSpeedStartWeapon(id);
+        else if (picksEndless) this.chooseEndlessWeapon(id);
         else this.toggleWeaponInLoadout(id);
       });
 
@@ -717,12 +744,21 @@ class VoidkickGame {
   private chooseSpeedStartWeapon(id: WeaponId): void {
     this.speedStartWeapon = id;
     saveSpeedStartWeapon(id);
-    // Na pausa, a arma nova vale só para a próxima corrida.
-    if (!this.isRunPaused) {
-      this.weapons.setSpeedStartWeapon(id);
-      this.restartRun();
-    }
+    this.weapons.setSpeedStartWeapon(id);
+    this.restartRun();
     this.renderAllWeaponGrids();
+  }
+
+  /** Troca no meio da corrida: não recarrega nem mexe na sala. */
+  private chooseEndlessWeapon(clicked: WeaponId): void {
+    const pair = equipEndlessWeapon(this.weapons.usableWeapons, clicked);
+    this.equipSpeedWeapons(pair);
+    // Antes da corrida não houve gasto: as duas começam cheias.
+    if (!this.isEndlessRunUnderway) this.weapons.reset();
+    saveEndlessLoadout(pair);
+    this.renderAllWeaponGrids();
+    this.syncAimUI();
+    this.updateWeaponHUD();
   }
 
   private toggleWeaponInLoadout(clicked: WeaponId): void {
@@ -754,7 +790,7 @@ class VoidkickGame {
   private renderAllLevelGrids(): void {
     this.renderLevelCardsInto(this.elLevelSelect, false);
     this.renderLevelCardsInto(this.elMpLevelSelect, true);
-    document.getElementById('endless-record')!.textContent = formatEndlessRecord(this.endless.best);
+    this.syncEndlessRecordPanel();
   }
 
   private renderLevelCardsInto(container: HTMLElement, isMpGrid: boolean): void {
@@ -1197,6 +1233,11 @@ class VoidkickGame {
         return;
       }
 
+      if (e.code === 'KeyQ') {
+        if (!e.repeat) this.toggleEndlessWeaponMenu();
+        return;
+      }
+
       if (this.isVictory && this.isEndlessStage && ENDLESS_RESTART_KEYS.includes(e.code)) {
         e.preventDefault();
         // A tecla ainda presa do fim da corrida não começa outra.
@@ -1267,7 +1308,6 @@ class VoidkickGame {
         case 'Digit3':
         case 'Digit4':
         case 'Digit5':
-          if (this.isRunPaused) break;
           if (this.weapons.switchLoadoutSlot(Number(e.code.slice(-1)) - 1)) {
             this.syncAimUI();
             this.updateWeaponHUD();
@@ -1693,7 +1733,8 @@ class VoidkickGame {
 
   private animate = (now: number): void => {
     requestAnimationFrame(this.animate);
-    const dt = Math.min((now - this.lastTime) / 1000, 0.05);
+    const elapsed = (now - this.lastTime) / 1000;
+    const dt = Math.min(elapsed, 0.05);
     this.lastTime = now;
 
     if (this.goalPortalGroup.children.length >= 3) {
@@ -1827,8 +1868,6 @@ class VoidkickGame {
         }
       }
 
-      if (this.isEndlessStage) this.updateEndlessClock(dt);
-
       const speedMs = this.player.vel.length();
       this.showSpeed(Math.round(speedMs * 3.6));
       this.audio.updateWind(speedMs);
@@ -1841,6 +1880,10 @@ class VoidkickGame {
       this.syncBlockMeshes();
       this.audio.updateWind(0);
     }
+
+    // Fora da simulação: o relógio do Infinito não para com o menu aberto. O tempo é o real,
+    // sem o teto do `dt`, para a aba escondida não segurar a corrida.
+    if (this.isEndlessRunUnderway) this.updateEndlessClock(elapsed);
 
     if (this.elMenu.classList.contains('visible') || this.elMp.classList.contains('visible')) {
       this.weaponPreviewer.renderFrame(dt);

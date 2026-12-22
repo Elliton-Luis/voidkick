@@ -255,6 +255,7 @@ export class WeaponSystem {
   private emptyClickCooldown = 0;
   private reloadLockoutTimer = 0;
   private speedStartWeapon: WeaponId = 'revolver';
+  private speedWeapons: readonly WeaponId[] | null = null;
 
   public viewScene = new THREE.Scene();
   public viewCamera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.05, 10);
@@ -293,11 +294,23 @@ export class WeaponSystem {
   }
 
   public get usableWeapons(): readonly WeaponId[] {
-    return this.mode === 'speed' ? WEAPON_ORDER : this.loadout;
+    return this.mode === 'speed' ? (this.speedWeapons ?? WEAPON_ORDER) : this.loadout;
   }
 
   public setSpeedStartWeapon(id: WeaponId): void {
     this.speedStartWeapon = id;
+  }
+
+  /** Armas liberadas no modo 'speed'; `null` libera as 5. Trocar não dá tiro de graça. */
+  public setSpeedWeapons(weapons: readonly WeaponId[] | null): void {
+    const before = this.speedWeapons ?? WEAPON_ORDER;
+    this.speedWeapons = weapons && [...weapons];
+    if (this.mode !== 'speed') return;
+    const entered = this.usableWeapons.filter((id) => !before.includes(id));
+    for (const id of entered) this.independentAmmo[id] = 0;
+    if (this.usableWeapons.includes(this.currentWeapon)) return;
+    this.currentWeapon = entered[0] ?? this.usableWeapons[0];
+    this.syncVisibleMesh();
   }
 
   public setMode(mode: GameMode): void {
@@ -379,7 +392,9 @@ export class WeaponSystem {
     for (const id of WEAPON_ORDER) {
       this.independentAmmo[id] = WEAPON_SPECS[id].maxAmmo;
     }
-    this.currentWeapon = this.mode === 'speed' ? this.speedStartWeapon : this.loadout[0];
+    const isStartFree = this.usableWeapons.includes(this.speedStartWeapon);
+    const speedStart = isStartFree ? this.speedStartWeapon : this.usableWeapons[0];
+    this.currentWeapon = this.mode === 'speed' ? speedStart : this.loadout[0];
     this.isAiming = false;
     this.adsBlend = 0;
     this.syncVisibleMesh();

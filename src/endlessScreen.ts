@@ -24,6 +24,19 @@ export function showEndlessClock(timeLeft: number, best: number): void {
   setText(document.getElementById('pb-display')!, best > 0 ? `RECORDE ${best}` : 'SEM RECORDE');
 }
 
+/** Quadro do menu: o recorde ou, com a corrida pausada, o tempo que continua a correr. */
+export function showEndlessRecordPanel(pausedTimeLeft: number | null, best: number): void {
+  const panel = document.getElementById('endless-record')!;
+  const isLow = pausedTimeLeft !== null && pausedTimeLeft < LOW_TIME_SECONDS;
+  setText(
+    panel,
+    pausedTimeLeft === null
+      ? formatEndlessRecord(best)
+      : `TEMPO CORRENDO: ${pausedTimeLeft.toFixed(1)}s`
+  );
+  panel.classList.toggle(LOW_TIME_CLASS, isLow);
+}
+
 export function clearEndlessClockAlert(): void {
   document.getElementById('timer-display')!.classList.remove(LOW_TIME_CLASS);
 }

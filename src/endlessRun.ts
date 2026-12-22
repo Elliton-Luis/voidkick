@@ -4,7 +4,7 @@ import { EndlessRoom, generateEndlessRoom } from './endlessRoom';
 export const ENDLESS_BUFFER_SIZE = 5;
 export const ENDLESS_START_SECONDS = 60;
 export const ENDLESS_MAX_SECONDS = 90;
-export const ENDLESS_BEST_STORAGE_KEY = 'voidkick_endless_best';
+export const ENDLESS_BEST_STORAGE_KEY = 'voidkick_endless_best_v2';
 
 const FIRST_ROOM_SECONDS_PER_HOP = 5;
 const LAST_ROOM_SECONDS_PER_HOP = 2.6;
@@ -100,7 +100,6 @@ export class EndlessRun {
     const before = this.secondsLeft;
     const earned = computeRoomBonus(this.clearedCount + 1, this.currentRoom.hopCount);
     this.secondsLeft = Math.min(ENDLESS_MAX_SECONDS, before + earned);
-    this.isClockRunning = false;
     this.clearedCount++;
     // Grava na hora: abandonar a corrida ou fechar a aba não perde o recorde.
     if (this.clearedCount > this.bestCount) this.saveBest(this.clearedCount);

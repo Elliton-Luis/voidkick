@@ -15,12 +15,12 @@ const GROUND_ACCEL = 82.0;
 const GROUND_FRICTION = 9.2;
 const SLIDE_FRICTION = 0.3;
 const AIR_WISH_SPEED = 10.5;
-const AIR_ACCEL = 32.0;
+const AIR_ACCEL = 45.0;
 const WALL_AIR_ACCEL = 27.0;
 // A trava balística fica com a aceleração antiga: o tiro de sniper continua "acerta ou morre".
 const BALLISTIC_AIR_ACCEL = 27.0 * 0.06;
-const AIR_TURN_RATE = THREE.MathUtils.degToRad(50);
-const AIR_TURN_MAX_ANGLE = THREE.MathUtils.degToRad(120);
+const AIR_TURN_RATE = THREE.MathUtils.degToRad(90);
+const AIR_TURN_MAX_ANGLE = THREE.MathUtils.degToRad(150);
 const AIR_DRAG = 0.05;
 
 const JUMP_VELOCITY = 9.3;

@@ -1,4 +1,5 @@
 # Modo Infinito e estatísticas: o que mudou e por quê
+> A seção 5 troca as armas e o relógio descritos na seção 2.
 Contratos: `docs/tasks/11` a `14`.
 
 ## 1. Gerador de salas (task 11)
@@ -61,6 +62,31 @@ if (!attempt.isCounted) {       // só o primeiro quadro com movimento conta a t
 - **Recordes antigos:** continuam nas chaves de antes. A tela só os lê.
 - **Dado estragado:** `src/statsParsing.ts` zera o campo ruim e mantém os bons.
 - **Rede:** nenhuma estatística sai do navegador.
+
+## 5. Infinito com 2 armas (task 15)
+**Problema:** com 5 munições separadas, o jogador voava por cima da sala inteira. **Agora:** são 2 armas, com a regra do Speed, e a sniper só entra com a pistola.
+```ts
+// src/weapons.ts
+const entered = this.usableWeapons.filter((id) => !before.includes(id)); // só as armas que acabaram de entrar
+for (const id of entered) this.independentAmmo[id] = 0;                  // entram vazias: trocar no ar não dá tiro
+```
+```ts
+// src/main.ts
+if (this.isEndlessRunUnderway) this.updateEndlessClock(elapsed); // roda com o jogo, com o menu e com a aba escondida (tempo real)
+```
+- **Relógio:** começa no primeiro movimento e só para no fim da corrida. O modo não tem mais pausa de verdade.
+- **Tecla `Q`:** abre e fecha o menu de armas. Ela solta o mouse por código, para fugir da espera de cerca de 1 s que o Chrome impõe depois do ESC.
+- **Recorde:** recomeça na chave `voidkick_endless_best_v2`. O antigo, feito com 5 armas, continua gravado e sem uso.
+- **Descartado:** a regra do Contest (bateria única), por decisão do usuário.
+
+## 6. Mais movimentação no ar (task 16)
+```ts
+// src/player.ts
+const AIR_ACCEL = 45.0;                                    // era 32: corrige e freia 40% mais forte
+const AIR_TURN_RATE = THREE.MathUtils.degToRad(90);        // era 50: curva quase duas vezes mais rápida
+const AIR_TURN_MAX_ANGLE = THREE.MathUtils.degToRad(150);  // era 120: curva mais fechada sem frear
+```
+Vale em todos os modos. A sniper continua sem controle no ar. Alternar teclas no ar já dava velocidade: no melhor caso simulado, 37,1 m/s em 4 s, contra 33,5 antes.
 
 ## Sobra algo solto? Abre brecha?
 - Nada fica solto: a corrida abandonada com sala vencida entra no histórico.

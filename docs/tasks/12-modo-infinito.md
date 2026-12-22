@@ -1,4 +1,5 @@
 # Task 12: modo Infinito no solo
+> A task 15 troca as armas (2, com a regra do Speed) e o relógio (não para mais). Onde os dois divergem, vale a 15.
 **Objetivo (usuário, 2026-12-22):** "você ganha a sala e vai para outra sem fim, elas nunca se repetem portanto não tem ghost, seria outro modo". Usa o que já existe e mantém a leveza. Usa também o "Lookahead" pedido: 5 salas prontas à frente. O multiplayer fica para outra task.
 ## Decisões
 - Cronômetro que diminui; cada sala vencida devolve segundos. Cair volta ao início da mesma sala, e o relógio continua. Proposta do orquestrador, que o usuário não contestou.
