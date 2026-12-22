@@ -1,13 +1,20 @@
 import * as THREE from 'three';
 import { SynthAudio } from './audio';
 import { disposeGeometries } from './disposeGeometries';
+import { GhostRun } from './ghostRun';
+import { isTextFieldFocused, setupSoundControls } from './soundControls';
 import { LevelMeshBuilder } from './levelMeshes';
 import { mergeChildMeshesByMaterial } from './mergeMeshes';
 import { LEVELS } from './levels';
+import { MovementEffects } from './movementEffects';
 import { MpPlayerInfo, MultiplayerManager } from './multiplayer';
+import { renderColorPicker } from './colorPicker';
+import { maskRoomCode } from './roomCodeMask';
+import { computeSpawnOffset } from './spawnGrid';
 import { createOBBBlocks, updateOBBBlocksMotion } from './physics';
-import { PlayerController } from './player';
+import { PLAYER_FOOT_OFFSET, PLAYER_RADIUS, PlayerController } from './player';
 import { renderRosterChips, renderWinnerBoard } from './rosterView';
+import { RouteMarkers } from './routeMarkers';
 import { GameMode, LevelDef, OBBBlock, RemotePlayerTarget, ThemeMode, WeaponId } from './types';
 import { WeaponMenuPreviewer } from './weaponPreview';
 import { FireOutcome, WEAPON_ORDER, WEAPON_SPECS, WeaponSystem } from './weapons';
@@ -17,7 +24,16 @@ const THEME_STORAGE_KEY = 'void_recoil_theme';
 const LOADOUT_STORAGE_KEY = 'void_recoil_loadout';
 const MODE_STORAGE_KEY = 'void_recoil_mode';
 const NICK_STORAGE_KEY = 'voidkick_nick';
+const ROBOT_COLOR_STORAGE_KEY = 'voidkick_robot_color';
+const HIDE_CODE_STORAGE_KEY = 'voidkick_hide_code';
 const NO_TARGETS: RemotePlayerTarget[] = [];
+const FALL_EXPLOSION_DISTANCE = 3;
+const RIVAL_FALL_MARGIN = 10;
+const FALL_FLASH_MS = 400;
+const EFFECT_COLORS: Record<ThemeMode, { dust: number; explosion: number }> = {
+  dark: { dust: 0xbfe6ff, explosion: 0x22e5ff },
+  light: { dust: 0x3b5b92, explosion: 0x0284c7 },
+};
 
 const WEAPON_UI_META: Record<WeaponId, { code: string; power: number }> = {
   sniper: { code: 'SNP', power: 5 },
@@ -40,6 +56,7 @@ class VoidkickGame {
   private weapons: WeaponSystem;
   private weaponPreviewer = new WeaponMenuPreviewer();
   private mp: MultiplayerManager;
+  private ghost: GhostRun;
 
   private theme: ThemeMode = 'dark';
   private soloMode: 'contest' | 'speed' = 'contest';
@@ -56,12 +73,22 @@ class VoidkickGame {
   private currentLevelIndex = 0;
   private currentLevel: LevelDef = LEVELS[0];
   private mpSpawnOffsetX = 0;
+  private mpSpawnOffsetZ = 0;
+  private isRoomCodeHidden = localStorage.getItem(HIDE_CODE_STORAGE_KEY) === 'true';
+  // O código fica junto: depois de sair da sala o texto ainda precisa ser mascarado.
+  private netStatus = { text: 'DESCONECTADO', roomCode: '' };
   private obbBlocks: OBBBlock[] = [];
   private movingMeshes = new Map<number, THREE.Mesh>();
   private levelMeshBuilder = new LevelMeshBuilder();
   private levelGroup = new THREE.Group();
   private voidDecorGroup = new THREE.Group();
   private goalPortalGroup = new THREE.Group();
+  private movementEffects = new MovementEffects(this.scene);
+  private routeMarkers = new RouteMarkers();
+  private velocityBeforeUpdate = new THREE.Vector3();
+  private effectPoint = new THREE.Vector3();
+  private effectVelocity = new THREE.Vector3();
+  private effectColor = new THREE.Color();
 
   private isPlaying = false;
   private isVictory = false;
@@ -111,6 +138,7 @@ class VoidkickGame {
   private elContactLed = document.getElementById('contact-led')!;
   private elReloadRing = document.getElementById('reload-ring')!;
   private elScreenFlash = document.getElementById('screen-flash')!;
+  private elVoidFlash = document.getElementById('void-flash')!;
   private speedCanvas = document.getElementById('speed-lines') as HTMLCanvasElement;
   private speedCtx = this.speedCanvas.getContext('2d')!;
 
@@ -127,6 +155,8 @@ class VoidkickGame {
   private elBtnMpCopyCode = document.getElementById('btn-mp-copy-code') as HTMLButtonElement;
   private elBtnMpCopy = document.getElementById('btn-mp-copy') as HTMLButtonElement;
   private elBtnMpLeave = document.getElementById('btn-mp-leave') as HTMLButtonElement;
+  private elBtnMpHideCode = document.getElementById('btn-mp-hide-code') as HTMLButtonElement;
+  private elMpColorPicker = document.getElementById('mp-color-picker')!;
 
   constructor() {
     this.container = document.getElementById('app')!;
@@ -141,6 +171,10 @@ class VoidkickGame {
 
     this.camera = new THREE.PerspectiveCamera(80, window.innerWidth / window.innerHeight, 0.1, 1100);
     this.camera.rotation.order = 'YXZ';
+
+    const ghostButton = document.getElementById('btn-ghost') as HTMLButtonElement;
+    this.ghost = new GhostRun(this.scene, this.renderer, this.camera, ghostButton);
+    setupSoundControls(this.audio, () => this.isPlaying);
 
     const savedLoadout = this.loadSavedLoadout();
     this.weapons = new WeaponSystem(this.scene, savedLoadout);
@@ -164,8 +198,12 @@ class VoidkickGame {
     }
 
     this.mp = new MultiplayerManager(this.scene, {
+      onRemoteTeleport: (from, color) => {
+        if (from.y >= this.currentLevel.voidY + RIVAL_FALL_MARGIN) return;
+        this.movementEffects.explode(from, this.effectColor.set(color).getHex());
+      },
       onStatusChange: (txt, isErr) => {
-        this.elMpNetStatus.textContent = txt;
+        this.setNetStatus(txt);
         this.elMpNetStatus.classList.toggle('error', Boolean(isErr));
         this.syncMpControls();
       },
@@ -217,6 +255,10 @@ class VoidkickGame {
     const roomParam = params.get('room');
     if (roomParam) {
       this.elMpCodeInput.value = roomParam.toUpperCase();
+      // O código sai da barra de endereço: ela aparece em quem transmite a tela.
+      const url = new URL(window.location.href);
+      url.searchParams.delete('room');
+      window.history.replaceState(null, '', url);
       this.showScreen('mp');
     } else {
       this.showScreen('home');
@@ -283,10 +325,20 @@ class VoidkickGame {
     this.player.mode = mode;
 
     const isMp = mode === 'multiplayer';
+    if (!isMp) {
+      this.mpSpawnOffsetX = 0;
+      this.mpSpawnOffsetZ = 0;
+    }
     this.elSoloTimerCard.classList.toggle('hidden', isMp);
     this.elMpRaceCard.classList.toggle('hidden', !isMp);
     this.updateLevelBadge();
     this.updatePBDisplay();
+    this.syncGhostTrack();
+  }
+
+  private syncGhostTrack(): void {
+    const mode = this.gameMode === 'multiplayer' ? null : this.soloMode;
+    this.ghost.selectTrack(mode, this.currentLevel.id);
   }
 
   private setupEnvironment(): void {
@@ -373,6 +425,7 @@ class VoidkickGame {
 
   private applyTheme(mode: ThemeMode, rebuildBlocks: boolean): void {
     this.theme = mode;
+    this.ghost.setTheme(mode);
     localStorage.setItem(THEME_STORAGE_KEY, mode);
     document.body.classList.toggle('light-mode', mode === 'light');
 
@@ -451,7 +504,9 @@ class VoidkickGame {
   private updateLevelBadge(): void {
     if (this.gameMode === 'multiplayer') {
       this.elLevelName.textContent = `${this.currentLevel.code} // ${this.currentLevel.name}`;
-      this.elMpRaceStatus.textContent = `CORRIDA · SALA ${this.mp.roomCode || '----'} · ${Math.max(1, this.mp.players.length)}P`;
+      this.elMpRaceStatus.textContent = this.maskCode(
+        `CORRIDA · SALA ${this.mp.roomCode || '----'} · ${Math.max(1, this.mp.players.length)}P`
+      );
     } else {
       const tag = this.soloMode === 'speed' ? 'SPD' : 'CNT';
       this.elLevelName.textContent = `${this.currentLevel.code} // ${this.currentLevel.name} · ${tag}`;
@@ -586,13 +641,55 @@ class VoidkickGame {
     renderRosterChips(this.elMpRoster, players);
   }
 
+  private maskCode(text: string): string {
+    return maskRoomCode(text, this.mp.roomCode, this.isRoomCodeHidden);
+  }
+
+  private setNetStatus(text: string): void {
+    this.netStatus = { text, roomCode: this.mp.roomCode };
+    this.renderNetStatus();
+  }
+
+  private renderNetStatus(): void {
+    const { text, roomCode } = this.netStatus;
+    this.elMpNetStatus.textContent = maskRoomCode(text, roomCode, this.isRoomCodeHidden);
+  }
+
+  private applyRoomCodeVisibility(): void {
+    this.elMpCodeInput.classList.toggle('masked-code', this.isRoomCodeHidden);
+    this.elBtnMpHideCode.textContent = this.isRoomCodeHidden ? 'MOSTRAR CÓDIGO' : 'OCULTAR CÓDIGO';
+    this.renderNetStatus();
+  }
+
+  private toggleRoomCodeVisibility(): void {
+    this.isRoomCodeHidden = !this.isRoomCodeHidden;
+    localStorage.setItem(HIDE_CODE_STORAGE_KEY, String(this.isRoomCodeHidden));
+    this.applyRoomCodeVisibility();
+    this.syncMpControls();
+    if (this.gameMode === 'multiplayer') this.updateLevelBadge();
+  }
+
+  private syncColorPicker(): void {
+    const me = this.mp.players.find((p) => p.id === this.mp.localId);
+    renderColorPicker(this.elMpColorPicker, {
+      selected: me ? me.color : localStorage.getItem(ROBOT_COLOR_STORAGE_KEY),
+      taken: this.mp.players.filter((p) => p !== me).map((p) => p.color),
+      onPick: (color) => {
+        localStorage.setItem(ROBOT_COLOR_STORAGE_KEY, color);
+        this.mp.chooseColor(color);
+        this.syncColorPicker();
+      },
+    });
+  }
+
   private syncMpControls(): void {
+    this.syncColorPicker();
     const connected = this.mp.isConnected;
     this.elMpSetupPanel.classList.toggle('hidden', connected);
     this.elMpActiveRoom.classList.toggle('hidden', !connected);
 
     if (connected) {
-      this.elMpRoomCodeBig.textContent = this.mp.roomCode || '----';
+      this.elMpRoomCodeBig.textContent = this.maskCode(this.mp.roomCode || '----');
       this.elMpRoomRoleLabel.textContent = this.mp.isHost
         ? 'SALA CRIADA · COMPARTILHE O CÓDIGO OU O LINK'
         : 'CONECTADO NA SALA · AGUARDANDO O HOST';
@@ -614,6 +711,8 @@ class VoidkickGame {
     this.syncModeButtons();
     this.renderAllWeaponGrids();
     this.renderAllLevelGrids();
+    this.applyRoomCodeVisibility();
+    this.elBtnMpHideCode.addEventListener('click', () => this.toggleRoomCodeVisibility());
 
     // Home screen navigation
     document.getElementById('btn-go-solo')!.addEventListener('click', () => {
@@ -634,7 +733,7 @@ class VoidkickGame {
     document.getElementById('btn-mp-back')!.addEventListener('click', () => {
       this.mp.disconnect();
       this.elMpRoster.innerHTML = '';
-      this.elMpNetStatus.textContent = 'DESCONECTADO';
+      this.setNetStatus('DESCONECTADO');
       this.showScreen('home');
     });
 
@@ -656,7 +755,6 @@ class VoidkickGame {
 
     // Solo Play
     document.getElementById('btn-play')!.addEventListener('click', () => {
-      this.mpSpawnOffsetX = 0;
       this.restartRun();
       this.lockPointerAndStart();
     });
@@ -666,14 +764,14 @@ class VoidkickGame {
       this.audio.unlock();
       const nick = this.elMpNameInput.value.trim() || 'HOST';
       localStorage.setItem(NICK_STORAGE_KEY, nick);
-      this.mp.hostRoom(nick, this.currentLevelIndex);
+      this.mp.hostRoom(nick, this.currentLevelIndex, localStorage.getItem(ROBOT_COLOR_STORAGE_KEY));
     });
 
     document.getElementById('btn-mp-join')!.addEventListener('click', () => {
       this.audio.unlock();
       const nick = this.elMpNameInput.value.trim() || 'PLAYER';
       localStorage.setItem(NICK_STORAGE_KEY, nick);
-      this.mp.joinRoom(nick, this.elMpCodeInput.value);
+      this.mp.joinRoom(nick, this.elMpCodeInput.value, localStorage.getItem(ROBOT_COLOR_STORAGE_KEY));
     });
 
     this.elBtnMpCopyCode.addEventListener('click', () => {
@@ -697,7 +795,7 @@ class VoidkickGame {
     this.elBtnMpLeave.addEventListener('click', () => {
       this.mp.disconnect();
       this.elMpRoster.innerHTML = '';
-      this.elMpNetStatus.textContent = 'DESCONECTADO';
+      this.setNetStatus('DESCONECTADO');
       this.elMpNetStatus.classList.remove('error');
       this.syncMpControls();
       this.renderAllLevelGrids();
@@ -745,8 +843,9 @@ class VoidkickGame {
   ): void {
     this.setEffectiveMode('multiplayer');
     // Spread players side-by-side across the start deck!
-    const spacing = 1.65;
-    this.mpSpawnOffsetX = (spawnSlot - (totalPlayers - 1) * 0.5) * spacing;
+    const offset = computeSpawnOffset(spawnSlot, totalPlayers);
+    this.mpSpawnOffsetX = offset.x;
+    this.mpSpawnOffsetZ = offset.z;
 
     this.loadLevel(levelIdx);
     this.countdownTimer = 2.6;
@@ -769,6 +868,8 @@ class VoidkickGame {
 
   private lockPointerAndStart(): void {
     this.audio.unlock();
+    // Um controle de menu em foco receberia as setas e o Espaço durante a corrida.
+    (document.activeElement as HTMLElement | null)?.blur?.();
     this.elHome.classList.remove('visible');
     this.elVictory.classList.remove('visible');
     this.elMenu.classList.remove('visible');
@@ -871,7 +972,7 @@ class VoidkickGame {
 
     window.addEventListener('keydown', (e) => {
       // Do not intercept typing inside Multiplayer nickname / room code inputs!
-      if (document.activeElement?.tagName === 'INPUT') {
+      if (isTextFieldFocused()) {
         return;
       }
 
@@ -1024,6 +1125,7 @@ class VoidkickGame {
     this.levelGroup = meshes.root;
     this.movingMeshes = meshes.movingMeshes;
     this.goalPortalGroup = meshes.goalPortal;
+    this.levelGroup.add(this.routeMarkers.build(this.currentLevel.blocks, this.theme));
     this.scene.add(this.levelGroup);
   }
 
@@ -1062,7 +1164,7 @@ class VoidkickGame {
     const sp: [number, number, number] = [
       this.currentLevel.spawnPos[0] + this.mpSpawnOffsetX,
       this.currentLevel.spawnPos[1],
-      this.currentLevel.spawnPos[2],
+      this.currentLevel.spawnPos[2] + this.mpSpawnOffsetZ,
     ];
     this.player.reset(sp, this.currentLevel.spawnYawDeg);
     this.weapons.reset();
@@ -1079,9 +1181,13 @@ class VoidkickGame {
     this.player.freezeControls = false;
     this.stageTime = 0;
     this.runTimer = 0;
+    this.movementEffects.clear();
+    this.routeMarkers.reset();
     updateOBBBlocksMotion(this.obbBlocks, 0);
     this.syncBlockMeshes();
     this.respawnPlayerAtStart();
+    this.syncGhostTrack();
+    this.ghost.restart(this.player);
     this.syncCamera(0.016);
     this.elTimer.textContent = '00.000';
   }
@@ -1139,6 +1245,7 @@ class VoidkickGame {
 
     const finalTime = Math.max(0.001, this.runTimer);
     const isNewPB = this.savePB(this.currentLevel.id, finalTime);
+    if (isNewPB) this.ghost.saveRecord(finalTime, this.player);
     this.updatePBDisplay();
 
     const medals = this.currentLevel.medals;
@@ -1310,6 +1417,41 @@ class VoidkickGame {
     }
   }
 
+  private findContactPoint(): THREE.Vector3 {
+    const normal = this.player.contactNormal;
+    this.effectPoint.copy(this.player.pos).addScaledVector(normal, -PLAYER_RADIUS);
+    this.effectPoint.y -= PLAYER_FOOT_OFFSET * Math.max(0, normal.y);
+    return this.effectPoint;
+  }
+
+  private emitLandingDust(normal: THREE.Vector3): void {
+    const impactSpeed = -this.effectVelocity
+      .subVectors(this.velocityBeforeUpdate, this.player.surfaceVelocity)
+      .dot(normal);
+    const color = EFFECT_COLORS[this.theme].dust;
+    this.movementEffects.land(this.findContactPoint(), normal, impactSpeed, color);
+  }
+
+  private emitSlideSparks(dt: number): void {
+    if (!this.player.isSliding || !this.player.isTouchingSurface) return;
+    this.effectVelocity.subVectors(this.player.vel, this.player.surfaceVelocity);
+    this.movementEffects.slide(this.findContactPoint(), this.effectVelocity, dt);
+  }
+
+  // Chamar depois do retorno: a explosão nasce à frente da câmera já na largada.
+  private showFallExplosion(): void {
+    this.player.getAimDirection(this.effectVelocity);
+    this.player
+      .getEyePosition(this.effectPoint)
+      .addScaledVector(this.effectVelocity, FALL_EXPLOSION_DISTANCE);
+    const robotColor = this.gameMode === 'multiplayer' ? this.mp.localColor : undefined;
+    const color = robotColor
+      ? this.effectColor.set(robotColor).getHex()
+      : EFFECT_COLORS[this.theme].explosion;
+    this.movementEffects.explode(this.effectPoint, color);
+    this.elVoidFlash.animate([{ opacity: 1 }, { opacity: 0 }], FALL_FLASH_MS);
+  }
+
   private animate = (now: number): void => {
     requestAnimationFrame(this.animate);
     const dt = Math.min((now - this.lastTime) / 1000, 0.05);
@@ -1365,6 +1507,8 @@ class VoidkickGame {
         this.stageTime += dt;
       }
 
+      const wasTouching = this.player.isTouchingSurface;
+      this.velocityBeforeUpdate.copy(this.player.vel);
       this.player.update(
         dt,
         this.obbBlocks,
@@ -1372,7 +1516,8 @@ class VoidkickGame {
           onJump: (isWallJump) => {
             this.audio.playJump(isWallJump);
           },
-          onSurfaceTouch: () => {
+          onSurfaceTouch: (_isNewTouch, normal) => {
+            if (!wasTouching) this.emitLandingDust(normal);
             if (this.weapons.tryTouchReload(this.audio)) {
               this.triggerReloadVisual();
             }
@@ -1385,10 +1530,13 @@ class VoidkickGame {
       );
 
       this.syncBlockMeshes();
+      this.emitSlideSparks(dt);
+      this.routeMarkers.update(dt, this.player.pos);
 
       if (this.gameMode !== 'multiplayer' && this.player.hasMovedOrShot) {
         this.runTimer += dt;
         this.elTimer.textContent = this.runTimer.toFixed(3).padStart(6, '0');
+        this.ghost.record(this.runTimer, this.player);
       }
 
       this.syncCamera(dt);
@@ -1418,6 +1566,7 @@ class VoidkickGame {
         } else {
           this.restartRun();
         }
+        this.showFallExplosion();
       }
 
       // Check Goal Portal
@@ -1474,6 +1623,10 @@ class VoidkickGame {
       this.flashAlpha = Math.max(0, this.flashAlpha - dt * 2.8);
       this.elScreenFlash.style.opacity = String(this.flashAlpha);
     }
+
+    this.movementEffects.update(dt);
+    const isSoloRun = this.isPlaying && !this.isVictory && this.gameMode !== 'multiplayer';
+    this.ghost.update(isSoloRun, this.runTimer, dt);
 
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);

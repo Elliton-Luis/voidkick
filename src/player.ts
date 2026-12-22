@@ -15,17 +15,23 @@ const GROUND_ACCEL = 82.0;
 const GROUND_FRICTION = 9.2;
 const SLIDE_FRICTION = 0.3;
 const AIR_WISH_SPEED = 10.5;
-const AIR_ACCEL = 27.0;
+const AIR_ACCEL = 32.0;
+const WALL_AIR_ACCEL = 27.0;
+// A trava balística fica com a aceleração antiga: o tiro de sniper continua "acerta ou morre".
+const BALLISTIC_AIR_ACCEL = 27.0 * 0.06;
+const AIR_TURN_RATE = THREE.MathUtils.degToRad(50);
+const AIR_TURN_MAX_ANGLE = THREE.MathUtils.degToRad(120);
 const AIR_DRAG = 0.05;
 
 const JUMP_VELOCITY = 9.3;
 const WALL_JUMP_PUSH = 11.2;
 const WALL_JUMP_UP = 9.5;
 
-const PLAYER_RADIUS = 0.42;
+export const PLAYER_RADIUS = 0.42;
 const CONTACT_MARGIN = 0.09;
-const STAND_OFFSETS = [-0.48, 0.0, 0.48];
-const SLIDE_OFFSETS = [-0.48, -0.24, 0.0];
+export const PLAYER_FOOT_OFFSET = 0.48;
+const STAND_OFFSETS = [-PLAYER_FOOT_OFFSET, 0.0, PLAYER_FOOT_OFFSET];
+const SLIDE_OFFSETS = [-PLAYER_FOOT_OFFSET, -0.24, 0.0];
 
 export class PlayerController {
   public pos = new THREE.Vector3();
@@ -511,15 +517,34 @@ export class PlayerController {
     }
 
     if (this._wishDir.lengthSq() > 0) {
-      const steerScale = isBallistic ? 0.06 : 1.0;
+      // Vale o contato do quadro anterior: update() só o recalcula depois deste passo.
+      const isFree = !this.isTouchingSurface;
+      if (isFree && !isBallistic) this.turnVelocityTowardWish(dt);
+      const accel = isBallistic ? BALLISTIC_AIR_ACCEL : isFree ? AIR_ACCEL : WALL_AIR_ACCEL;
       const currentSpeed = this.vel.x * this._wishDir.x + this.vel.z * this._wishDir.z;
       const addSpeed = AIR_WISH_SPEED - currentSpeed;
       if (addSpeed > 0) {
-        const accelSpeed = Math.min(addSpeed, AIR_ACCEL * steerScale * dt);
+        const accelSpeed = Math.min(addSpeed, accel * dt);
         this.vel.x += this._wishDir.x * accelSpeed;
         this.vel.z += this._wishDir.z * accelSpeed;
       }
     }
+  }
+
+  /** Gira a velocidade horizontal para a direção pedida, sem mudar o módulo. */
+  private turnVelocityTowardWish(dt: number): void {
+    const { x, z } = this.vel;
+    if (Math.hypot(x, z) <= AIR_WISH_SPEED) return;
+    const cross = x * this._wishDir.z - z * this._wishDir.x;
+    const dot = x * this._wishDir.x + z * this._wishDir.z;
+    const angle = Math.atan2(Math.abs(cross), dot);
+    if (angle > AIR_TURN_MAX_ANGLE) return;
+
+    const step = Math.sign(cross) * Math.min(angle, AIR_TURN_RATE * dt);
+    const cos = Math.cos(step);
+    const sin = Math.sin(step);
+    this.vel.x = x * cos - z * sin;
+    this.vel.z = x * sin + z * cos;
   }
 
   private performJump(callbacks: PlayerCallbacks): void {

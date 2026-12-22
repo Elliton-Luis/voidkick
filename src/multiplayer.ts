@@ -5,23 +5,19 @@ import { loadPeerClass, PeerSession } from './peerSession';
 import { PlayerStateRecord } from './playerStateCodec';
 import { EXTRAPOLATION_LIMIT_SEC } from './playerStateSync';
 import { MpPacket, packShot, parseReliablePacket, unpackShotTraces } from './reliablePackets';
+import { pickRobotColor, ROBOT_COLORS } from './robotColors';
 import { RoomStateLink } from './roomStateLink';
 import { buildCyberRobotAvatar, CyberRobotRig } from './robotAvatar';
+import { MAX_PLAYERS } from './spawnGrid';
 import { RemotePlayerTarget, WeaponId } from './types';
 import { ShotTraceEvent } from './weapons';
 
 const PEER_PREFIX = 'voidkick-rm-';
-
-const PLAYER_COLORS = [
-  '#26d9ff',
-  '#ff8c24',
-  '#39e58c',
-  '#ff3355',
-  '#d946ef',
-  '#facc15',
-  '#60a5fa',
-  '#fb7185',
-];
+// Dá tempo de o aviso de sala cheia chegar antes do fechamento.
+const REJECTED_CLOSE_DELAY_MS = 1000;
+const COLOR_CHANGE_INTERVAL_MS = 250;
+// Salto maior que este entre dois estados é teleporte, não movimento.
+const TELEPORT_DISTANCE_M = 12;
 
 export interface MpPlayerInfo {
   id: string;
@@ -47,6 +43,9 @@ interface RemoteAvatar {
   targetPitch: number;
   isSliding: boolean;
   stateAgeSec: number;
+  color: string;
+  weapon: WeaponId;
+  lastStatePos: THREE.Vector3 | null;
 }
 
 export interface MultiplayerCallbacks {
@@ -62,6 +61,7 @@ export interface MultiplayerCallbacks {
   ) => void;
   onKillFeed: (attackerName: string, victimName: string, weapon: WeaponId) => void;
   onRaceWinner: (winnerId: string, winnerName: string, players: MpPlayerInfo[]) => void;
+  onRemoteTeleport?: (from: THREE.Vector3, color: string) => void;
 }
 
 function generateRoomCode(): string {
@@ -116,7 +116,11 @@ export class MultiplayerManager {
   private stateLink = this.createStateLink();
   private nextNetId = 1;
   private hostConn: DataConnection | null = null;
+  /** Só as conexões de quem está na lista. */
   private clientConns = new Map<string, DataConnection>();
+  private rejectedConns = new WeakSet<DataConnection>();
+  private wantedColor: string | null = null;
+  private lastColorChangeMs = new Map<string, number>();
   private avatars = new Map<string, RemoteAvatar>();
 
   private scene: THREE.Scene;
@@ -133,12 +137,12 @@ export class MultiplayerManager {
   }
 
   public disconnect(): void {
-    this.clientConns.forEach((c) => c.close());
+    // Solta as referências antes: close() emite 'close' na hora, e quem sai não recebe aviso.
+    const conns = [...this.clientConns.values(), ...(this.hostConn ? [this.hostConn] : [])];
     this.clientConns.clear();
-    if (this.hostConn) {
-      this.hostConn.close();
-      this.hostConn = null;
-    }
+    this.lastColorChangeMs.clear();
+    this.hostConn = null;
+    conns.forEach((c) => c.close());
     this.session.close();
     this.stateLink.close();
     this.stateLink = this.createStateLink();
@@ -152,8 +156,13 @@ export class MultiplayerManager {
     this.phase = 'idle';
   }
 
-  public hostRoom(playerName: string, initialLevelIndex: number): void {
+  public hostRoom(
+    playerName: string,
+    initialLevelIndex: number,
+    wantedColor: string | null = null
+  ): void {
     this.disconnect();
+    this.wantedColor = wantedColor;
     this.localName = (playerName.trim() || 'HOST').slice(0, 12).toUpperCase();
     this.selectedLevelIndex = initialLevelIndex;
     this.roomCode = generateRoomCode();
@@ -188,7 +197,7 @@ export class MultiplayerManager {
         {
           id,
           name: this.localName,
-          color: PLAYER_COLORS[0],
+          color: pickRobotColor(this.wantedColor, []),
           wins: 0,
           isHost: true,
           slotIndex: 0,
@@ -208,7 +217,7 @@ export class MultiplayerManager {
     });
   }
 
-  public joinRoom(playerName: string, code: string): void {
+  public joinRoom(playerName: string, code: string, wantedColor: string | null = null): void {
     const cleanCode = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (cleanCode.length < 3) {
       this.callbacks.onStatusChange('DIGITE UM CÓDIGO VÁLIDO', true);
@@ -216,6 +225,7 @@ export class MultiplayerManager {
     }
 
     this.disconnect();
+    this.wantedColor = wantedColor;
     this.localName = (playerName.trim() || 'PLAYER').slice(0, 12).toUpperCase();
     this.roomCode = cleanCode;
 
@@ -243,20 +253,23 @@ export class MultiplayerManager {
         this.phase = 'lobby';
         this.callbacks.onStatusChange(`CONECTADO // SALA ${cleanCode}`);
         this.stateLink.openToHost(conn);
-        conn.send({ t: 'join', name: this.localName } satisfies MpPacket);
+        conn.send(this.createJoinPacket());
       });
 
       conn.on('data', (raw) => {
+        if (this.hostConn !== conn) return;
         const pkt = parseReliablePacket(raw);
         if (pkt) this.handleClientPacket(pkt);
       });
 
       conn.on('close', () => {
-        this.callbacks.onStatusChange('SALA ENCERRADA PELO HOST', true);
+        if (this.hostConn !== conn) return;
         this.disconnect();
+        this.callbacks.onStatusChange('SALA ENCERRADA PELO HOST', true);
       });
 
       conn.on('error', () => {
+        if (this.hostConn !== conn) return;
         this.callbacks.onStatusChange('FALHA NA CONEXÃO COM A SALA', true);
       });
     });
@@ -269,33 +282,106 @@ export class MultiplayerManager {
     });
   }
 
-  private setupHostClientConnection(conn: DataConnection): void {
-    conn.on('open', () => {
-      this.clientConns.set(conn.peer, conn);
-      this.stateLink.openToClient(conn);
-    });
+  private createJoinPacket(): MpPacket {
+    const color = this.wantedColor;
+    // Sem a chave: o serializador do PeerJS transforma undefined em null.
+    return color !== null && ROBOT_COLORS.includes(color)
+      ? { t: 'join', name: this.localName, color }
+      : { t: 'join', name: this.localName };
+  }
 
+  private setupHostClientConnection(conn: DataConnection): void {
     conn.on('data', (raw) => {
       const pkt = parseReliablePacket(raw);
-      if (pkt) this.handleHostPacket(conn.peer, pkt);
+      if (!pkt || this.rejectedConns.has(conn)) return;
+      if (pkt.t === 'join') this.admitPlayer(conn, pkt.name, pkt.color ?? null);
+      else if (this.clientConns.get(conn.peer) === conn) this.handleHostPacket(conn.peer, pkt);
     });
 
     conn.on('close', () => {
-      this.clientConns.delete(conn.peer);
-      this.stateLink.removeClient(conn.peer, this.players.find((p) => p.id === conn.peer)?.netId);
-      this.players = this.players.filter((p) => p.id !== conn.peer);
-      this.players.forEach((p, i) => {
-        p.slotIndex = i;
-      });
-      this.removeAvatar(conn.peer);
-      this.broadcastFromHost({
-        t: 'roster',
-        players: this.players,
-        levelIndex: this.selectedLevelIndex,
-        phase: this.phase,
-      });
-      this.callbacks.onRosterUpdate(this.players, this.selectedLevelIndex);
+      if (this.clientConns.get(conn.peer) === conn) this.removePlayer(conn.peer);
     });
+  }
+
+  private admitPlayer(conn: DataConnection, name: string, wantedColor: string | null): void {
+    if (this.players.some((p) => p.id === conn.peer)) return;
+    if (this.players.length >= MAX_PLAYERS) {
+      this.rejectFullRoom(conn);
+      return;
+    }
+    this.clientConns.set(conn.peer, conn);
+    this.stateLink.openToClient(conn);
+    this.players.push({
+      id: conn.peer,
+      name: name.slice(0, 12).toUpperCase(),
+      color: pickRobotColor(wantedColor, this.players.map((p) => p.color)),
+      wins: 0,
+      isHost: false,
+      slotIndex: this.players.length,
+      netId: this.nextNetId++,
+    });
+    this.syncAvatarsWithRoster();
+    this.publishRoster();
+
+    // If race is already running, drop joining player right into the active race!
+    if (this.phase === 'racing') {
+      conn.send({ t: 'start_race', levelIndex: this.selectedLevelIndex } satisfies MpPacket);
+    }
+  }
+
+  private rejectFullRoom(conn: DataConnection): void {
+    this.rejectedConns.add(conn);
+    conn.send({ t: 'room_full' } satisfies MpPacket);
+    setTimeout(() => conn.close(), REJECTED_CLOSE_DELAY_MS);
+  }
+
+  private removePlayer(peerId: string): void {
+    this.clientConns.delete(peerId);
+    this.lastColorChangeMs.delete(peerId);
+    this.stateLink.removeClient(peerId, this.players.find((p) => p.id === peerId)?.netId);
+    this.players = this.players.filter((p) => p.id !== peerId);
+    this.players.forEach((p, i) => {
+      p.slotIndex = i;
+    });
+    this.removeAvatar(peerId);
+    this.publishRoster();
+  }
+
+  private publishRoster(): void {
+    this.broadcastFromHost({
+      t: 'roster',
+      players: this.players,
+      levelIndex: this.selectedLevelIndex,
+      phase: this.phase,
+    });
+    this.callbacks.onRosterUpdate(this.players, this.selectedLevelIndex);
+  }
+
+  /** Cor do robô local na lista da sala, a mesma que os rivais veem. */
+  public get localColor(): string | undefined {
+    return this.players.find((p) => p.id === this.localId)?.color;
+  }
+
+  public chooseColor(color: string): void {
+    if (!this.isConnected) return;
+    if (this.isHost) {
+      this.changePlayerColor(this.localId, color);
+    } else if (this.hostConn?.open) {
+      this.hostConn.send({ t: 'set_color', color } satisfies MpPacket);
+    }
+  }
+
+  private changePlayerColor(playerId: string, color: string): void {
+    const player = this.players.find((p) => p.id === playerId);
+    if (!player || !ROBOT_COLORS.includes(color)) return;
+    if (this.players.some((p) => p.color === color)) return;
+    const now = performance.now();
+    const last = this.lastColorChangeMs.get(playerId);
+    if (last !== undefined && now - last < COLOR_CHANGE_INTERVAL_MS) return;
+    this.lastColorChangeMs.set(playerId, now);
+    player.color = color;
+    this.syncAvatarsWithRoster();
+    this.publishRoster();
   }
 
   private broadcastFromHost(packet: MpPacket, excludePeerId?: string): void {
@@ -309,13 +395,7 @@ export class MultiplayerManager {
   public hostSetLevel(levelIndex: number): void {
     if (!this.isHost) return;
     this.selectedLevelIndex = levelIndex;
-    this.broadcastFromHost({
-      t: 'roster',
-      players: this.players,
-      levelIndex,
-      phase: this.phase,
-    });
-    this.callbacks.onRosterUpdate(this.players, levelIndex);
+    this.publishRoster();
   }
 
   public hostStartRace(levelIndex?: number): void {
@@ -340,33 +420,8 @@ export class MultiplayerManager {
 
   private handleHostPacket(senderId: string, pkt: MpPacket): void {
     switch (pkt.t) {
-      case 'join': {
-        const idx = this.players.length;
-        const info: MpPlayerInfo = {
-          id: senderId,
-          name: pkt.name.slice(0, 12).toUpperCase(),
-          color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
-          wins: 0,
-          isHost: false,
-          slotIndex: idx,
-          netId: this.players.find((p) => p.id === senderId)?.netId ?? this.nextNetId++,
-        };
-        this.players = this.players.filter((p) => p.id !== senderId);
-        this.players.push(info);
-        this.syncAvatarsWithRoster();
-        this.broadcastFromHost({
-          t: 'roster',
-          players: this.players,
-          levelIndex: this.selectedLevelIndex,
-          phase: this.phase,
-        });
-        this.callbacks.onRosterUpdate(this.players, this.selectedLevelIndex);
-
-        // If race is already running, drop joining player right into the active race!
-        if (this.phase === 'racing') {
-          const c = this.clientConns.get(senderId);
-          c?.send({ t: 'start_race', levelIndex: this.selectedLevelIndex } satisfies MpPacket);
-        }
+      case 'set_color': {
+        this.changePlayerColor(senderId, pkt.color);
         break;
       }
       case 'shot': {
@@ -406,6 +461,11 @@ export class MultiplayerManager {
 
   private handleClientPacket(pkt: MpPacket): void {
     switch (pkt.t) {
+      case 'room_full': {
+        this.disconnect();
+        this.callbacks.onStatusChange(`SALA CHEIA (${MAX_PLAYERS}/${MAX_PLAYERS})`, true);
+        break;
+      }
       case 'roster': {
         this.players = pkt.players;
         this.selectedLevelIndex = pkt.levelIndex;
@@ -589,20 +649,36 @@ export class MultiplayerManager {
 
     for (const info of this.players) {
       if (info.id === this.localId) continue;
-      if (!this.avatars.has(info.id)) {
-        this.createAvatar(info);
-      }
+      const av = this.avatars.get(info.id);
+      if (!av) this.createAvatar(info);
+      else if (av.color !== info.color) this.recolorAvatar(av, info);
     }
   }
 
-  private createAvatar(info: MpPlayerInfo): void {
+  private recolorAvatar(old: RemoteAvatar, info: MpPlayerInfo): void {
+    this.removeAvatar(old.id);
+    const av = this.createAvatar(info);
+    av.root.position.copy(old.root.position);
+    av.root.rotation.copy(old.root.rotation);
+    av.targetPos.copy(old.targetPos);
+    av.vel.copy(old.vel);
+    av.targetYaw = old.targetYaw;
+    av.targetPitch = old.targetPitch;
+    av.isSliding = old.isSliding;
+    av.stateAgeSec = old.stateAgeSec;
+    av.lastStatePos = old.lastStatePos;
+    av.weapon = old.weapon;
+    av.rig.setWeapon(old.weapon);
+  }
+
+  private createAvatar(info: MpPlayerInfo): RemoteAvatar {
     const rig = buildCyberRobotAvatar(info.color);
     const nameSprite = createNameSprite(info.name, info.color);
     nameSprite.position.set(0, 1.48, 0);
     rig.root.add(nameSprite);
     this.scene.add(rig.root);
 
-    this.avatars.set(info.id, {
+    const av: RemoteAvatar = {
       id: info.id,
       info,
       rig,
@@ -614,7 +690,12 @@ export class MultiplayerManager {
       targetPitch: 0,
       isSliding: false,
       stateAgeSec: 0,
-    });
+      color: info.color,
+      weapon: 'revolver',
+      lastStatePos: null,
+    };
+    this.avatars.set(info.id, av);
+    return av;
   }
 
   private removeAvatar(id: string): void {
@@ -644,16 +725,29 @@ export class MultiplayerManager {
     if (!av) {
       const info = this.players.find((p) => p.id === playerId);
       if (!info) return;
-      this.createAvatar(info);
-      av = this.avatars.get(playerId)!;
+      av = this.createAvatar(info);
       av.root.position.set(...state.position);
     }
+    this.trackTeleport(av, state.position);
     av.stateAgeSec = 0;
     av.targetPos.set(...state.position);
     av.vel.set(...state.velocity);
     av.targetYaw = state.yaw;
     av.targetPitch = state.pitch;
     av.isSliding = state.isSliding;
+    av.weapon = state.weapon;
     av.rig.setWeapon(state.weapon);
+  }
+
+  private trackTeleport(av: RemoteAvatar, [x, y, z]: PlayerStateRecord['position']): void {
+    const previous = av.lastStatePos;
+    if (!previous) {
+      av.lastStatePos = new THREE.Vector3(x, y, z);
+      return;
+    }
+    if (Math.hypot(x - previous.x, y - previous.y, z - previous.z) > TELEPORT_DISTANCE_M) {
+      this.callbacks.onRemoteTeleport?.(previous.clone(), av.color);
+    }
+    previous.set(x, y, z);
   }
 }

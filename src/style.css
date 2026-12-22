@@ -119,6 +119,30 @@ body {
   background: radial-gradient(circle, transparent 45%, rgba(255, 51, 85, 0.45) 100%);
 }
 
+/* Clarão de queda no vazio */
+#void-flash {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 90px 24px rgba(34, 229, 255, 0.6);
+}
+
+body.light-mode #void-flash {
+  box-shadow: inset 0 0 90px 24px rgba(2, 132, 199, 0.5);
+}
+
+/* Aviso da tecla M */
+#sound-toast {
+  position: absolute;
+  top: 62%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
 /* Sniper Holographic Scope */
 #sniper-scope {
   position: absolute;
@@ -905,6 +929,11 @@ body {
   text-align: center;
 }
 
+/* Sem type="password": o navegador ofereceria salvar senha no meio de uma live. */
+.mp-field input.masked-code {
+  -webkit-text-security: disc;
+}
+
 .mp-field input:focus {
   border-color: var(--accent-cyan);
 }
@@ -914,6 +943,33 @@ body {
   font-weight: 800;
   color: var(--text-dim);
   padding: 0 4px;
+}
+
+.sound-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.home-sound {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+}
+
+.sound-volume {
+  width: 64px;
+  accent-color: var(--accent-cyan);
+  cursor: pointer;
+}
+
+.sound-music.off,
+#btn-ghost[aria-pressed='false'] {
+  opacity: 0.5;
+}
+
+.sound-music.off {
+  text-decoration: line-through;
 }
 
 .small-action {
@@ -1016,6 +1072,73 @@ body.light-mode .mp-room-code-big {
 .mp-chip-wins {
   font-size: 11px;
   color: var(--accent-orange);
+}
+
+.mp-roster-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.mp-roster-row .mp-roster {
+  flex: 1;
+  margin-bottom: 0;
+}
+
+.mp-roster.crowded {
+  gap: 4px 6px;
+}
+
+.mp-roster.crowded .mp-player-chip {
+  gap: 6px;
+  padding: 1px 8px;
+  font-size: 11.5px;
+}
+
+/* Sem jogadores, a lista sai da linha e as cores ficam à esquerda. */
+.mp-roster-row .mp-roster:empty {
+  display: none;
+}
+
+.mp-color-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mp-color-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.mp-color-picker {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+}
+
+.mp-color-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  border: 2px solid transparent;
+  background: currentColor;
+  cursor: pointer;
+}
+
+.mp-color-swatch.selected {
+  border-color: var(--text-main);
+  box-shadow: 0 0 10px currentColor;
+}
+
+.mp-color-swatch:disabled {
+  opacity: 0.22;
+  cursor: not-allowed;
 }
 
 /* Weapon Cards (5 Weapons incl. SNIPER — Modern Neon Glow Armory) */
@@ -1459,6 +1582,11 @@ kbd {
   border: 1px solid var(--glass-border);
   font-size: 13px;
   font-weight: 800;
+}
+
+.mp-board.crowded {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
 }
 
 .vic-buttons {

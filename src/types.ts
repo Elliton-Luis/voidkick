@@ -15,6 +15,8 @@ export interface BlockDef {
   rot?: [number, number, number];
   kind?: BlockKind;
   motion?: BlockMotionDef;
+  /** Fora da rota principal: não recebe setas nem marcos. */
+  isShortcut?: boolean;
 }
 
 export interface OBBBlock {

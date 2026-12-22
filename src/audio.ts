@@ -1,8 +1,16 @@
+import { MusicTrack } from './musicTrack';
+import { SoundSettings } from './soundSettings';
+
+const GAIN_RAMP_SEC = 0.04;
+
 export class SynthAudio {
   private ctx: AudioContext | null = null;
   private windGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private scheduledWindTarget: number | null = null;
+  private masterGain: GainNode | null = null;
+  private music: MusicTrack | null = null;
+  private settings: SoundSettings = { volume: 1, isMuted: false, isMusicOn: true };
 
   public unlock(): void {
     this.scheduledWindTarget = null;
@@ -12,11 +20,36 @@ export class SynthAudio {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AudioCtx();
       this.noiseBuffer = this.createNoiseBuffer(1.5);
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.targetGain();
+      this.masterGain.connect(this.ctx.destination);
       this.setupWindLoop();
+      this.music = new MusicTrack(this.ctx, this.masterGain, this.noiseBuffer);
+      this.syncMusic();
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
     }
+  }
+
+  public applySettings(settings: SoundSettings): void {
+    this.settings = { ...settings };
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const gain = this.masterGain.gain;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(gain.value, now);
+    gain.linearRampToValueAtTime(this.targetGain(), now + GAIN_RAMP_SEC);
+    this.syncMusic();
+  }
+
+  private targetGain(): number {
+    return this.settings.isMuted ? 0 : this.settings.volume;
+  }
+
+  private syncMusic(): void {
+    if (this.settings.isMusicOn && !this.settings.isMuted) this.music?.start();
+    else this.music?.stop();
   }
 
   private createNoiseBuffer(durationSec: number): AudioBuffer {
@@ -46,7 +79,7 @@ export class SynthAudio {
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.masterGain!);
     src.start();
     this.windGain = gain;
   }
@@ -75,7 +108,7 @@ export class SynthAudio {
     subGain.gain.setValueAtTime(0.75, now);
     subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
     sub.connect(subGain);
-    subGain.connect(this.ctx.destination);
+    subGain.connect(this.masterGain!);
     sub.start(now);
     sub.stop(now + 0.56);
 
@@ -88,7 +121,7 @@ export class SynthAudio {
     railGain.gain.setValueAtTime(0.32, now);
     railGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
     rail.connect(railGain);
-    railGain.connect(this.ctx.destination);
+    railGain.connect(this.masterGain!);
     rail.start(now);
     rail.stop(now + 0.31);
 
@@ -104,7 +137,7 @@ export class SynthAudio {
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
     noise.connect(filter);
     filter.connect(nGain);
-    nGain.connect(this.ctx.destination);
+    nGain.connect(this.masterGain!);
     noise.start(now);
     noise.stop(now + 0.48);
   }
@@ -122,7 +155,7 @@ export class SynthAudio {
     oscGain.gain.setValueAtTime(0.48, now);
     oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     osc.connect(oscGain);
-    oscGain.connect(this.ctx.destination);
+    oscGain.connect(this.masterGain!);
     osc.start(now);
     osc.stop(now + 0.25);
 
@@ -139,7 +172,7 @@ export class SynthAudio {
 
     noise.connect(filter);
     filter.connect(nGain);
-    nGain.connect(this.ctx.destination);
+    nGain.connect(this.masterGain!);
     noise.start(now);
     noise.stop(now + 0.23);
   }
@@ -157,7 +190,7 @@ export class SynthAudio {
     subGain.gain.setValueAtTime(0.62, now);
     subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
     sub.connect(subGain);
-    subGain.connect(this.ctx.destination);
+    subGain.connect(this.masterGain!);
     sub.start(now);
     sub.stop(now + 0.37);
 
@@ -169,7 +202,7 @@ export class SynthAudio {
     crackGain.gain.setValueAtTime(0.24, now);
     crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
     crack.connect(crackGain);
-    crackGain.connect(this.ctx.destination);
+    crackGain.connect(this.masterGain!);
     crack.start(now);
     crack.stop(now + 0.16);
 
@@ -187,7 +220,7 @@ export class SynthAudio {
 
     noise.connect(filter);
     filter.connect(nGain);
-    nGain.connect(this.ctx.destination);
+    nGain.connect(this.masterGain!);
     noise.start(now);
     noise.stop(now + 0.32);
   }
@@ -206,7 +239,7 @@ export class SynthAudio {
     gain.gain.setValueAtTime(0.24, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.masterGain!);
     osc.start(now);
     osc.stop(now + 0.095);
 
@@ -220,7 +253,7 @@ export class SynthAudio {
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
     noise.connect(filter);
     filter.connect(nGain);
-    nGain.connect(this.ctx.destination);
+    nGain.connect(this.masterGain!);
     noise.start(now);
     noise.stop(now + 0.065);
   }
@@ -241,7 +274,7 @@ export class SynthAudio {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.masterGain!);
     osc.start(now);
     osc.stop(now + 0.08);
   }
@@ -259,7 +292,7 @@ export class SynthAudio {
     gain.gain.setValueAtTime(0.24, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.masterGain!);
     osc.start(now);
     osc.stop(now + 0.12);
   }
@@ -277,7 +310,7 @@ export class SynthAudio {
     gain.gain.setValueAtTime(0.45, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.masterGain!);
     osc.start(now);
     osc.stop(now + 0.26);
   }
@@ -293,7 +326,7 @@ export class SynthAudio {
     gain.gain.setValueAtTime(0.22, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + (isGo ? 0.28 : 0.14));
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.masterGain!);
     osc.start(now);
     osc.stop(now + (isGo ? 0.3 : 0.15));
   }
@@ -310,7 +343,7 @@ export class SynthAudio {
     gain.gain.setValueAtTime(0.08, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.masterGain!);
     osc.start(now);
     osc.stop(now + 0.055);
   }
@@ -331,7 +364,7 @@ export class SynthAudio {
       gain.gain.setValueAtTime(0.14, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.masterGain!);
       osc.start(t);
       osc.stop(t + 0.12);
     });
@@ -357,7 +390,7 @@ export class SynthAudio {
 
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.masterGain!);
     osc.start(now);
     osc.stop(now + 0.14);
   }
@@ -380,7 +413,7 @@ export class SynthAudio {
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.masterGain!);
     src.start(now);
     src.stop(now + 0.16);
   }
@@ -400,7 +433,7 @@ export class SynthAudio {
       gain.gain.setValueAtTime(0.18, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.masterGain!);
       osc.start(t);
       osc.stop(t + 0.4);
     });

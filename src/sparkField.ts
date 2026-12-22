@@ -4,6 +4,12 @@ const SPARK_CAPACITY = 256;
 const SPARK_SIZE = 0.11;
 const SPARK_GRAVITY = 9.0;
 
+export interface SparkFieldOptions {
+  capacity?: number;
+  /** Falso mantém a cor pedida, sem o escurecimento do tone mapping. */
+  toneMapped?: boolean;
+}
+
 interface Spark {
   position: THREE.Vector3;
   velocity: THREE.Vector3;
@@ -16,23 +22,26 @@ interface Spark {
 /** Faíscas em um único InstancedMesh. As ativas ocupam sempre as primeiras vagas. */
 export class SparkField {
   private mesh: THREE.InstancedMesh;
-  private sparks: Spark[] = Array.from({ length: SPARK_CAPACITY }, () => ({
-    position: new THREE.Vector3(),
-    velocity: new THREE.Vector3(),
-    spinX: 0,
-    spinY: 0,
-    scale: 1,
-    life: 0,
-  }));
+  private sparks: Spark[];
+  private capacity: number;
   private count = 0;
   private transform = new THREE.Object3D();
   private color = new THREE.Color();
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, options: SparkFieldOptions = {}) {
+    this.capacity = options.capacity ?? SPARK_CAPACITY;
+    this.sparks = Array.from({ length: this.capacity }, () => ({
+      position: new THREE.Vector3(),
+      velocity: new THREE.Vector3(),
+      spinX: 0,
+      spinY: 0,
+      scale: 1,
+      life: 0,
+    }));
     this.mesh = new THREE.InstancedMesh(
       new THREE.BoxGeometry(SPARK_SIZE, SPARK_SIZE, SPARK_SIZE),
-      new THREE.MeshBasicMaterial({ color: 0xffffff }),
-      SPARK_CAPACITY
+      new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: options.toneMapped ?? true }),
+      this.capacity
     );
     // A cor por instância já existe aqui para renderer.compile gerar o shader certo.
     this.mesh.setColorAt(0, this.color);
@@ -48,7 +57,7 @@ export class SparkField {
 
   public spawn(point: THREE.Vector3, normal: THREE.Vector3, color: number, amount: number): void {
     this.color.setHex(color);
-    for (let i = 0; i < amount && this.count < SPARK_CAPACITY; i++) {
+    for (let i = 0; i < amount && this.count < this.capacity; i++) {
       const index = this.count++;
       const spark = this.sparks[index];
       spark.position.copy(point).addScaledVector(normal, 0.06);
@@ -63,6 +72,22 @@ export class SparkField {
       this.mesh.setColorAt(index, this.color);
       this.writeMatrix(index);
     }
+    this.upload();
+  }
+
+  /** Uma faísca com velocidade e duração escolhidas por quem chama. Sem vaga, é ignorada. */
+  public emit(position: THREE.Vector3, velocity: THREE.Vector3, color: number, life: number): void {
+    if (this.count >= this.capacity) return;
+    const index = this.count++;
+    const spark = this.sparks[index];
+    spark.position.copy(position);
+    spark.velocity.copy(velocity);
+    spark.life = life;
+    spark.spinX = 0;
+    spark.spinY = 0;
+    spark.scale = 1;
+    this.mesh.setColorAt(index, this.color.setHex(color));
+    this.writeMatrix(index);
     this.upload();
   }
 

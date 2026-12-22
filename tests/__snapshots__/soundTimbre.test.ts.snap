@@ -1,0 +1,31 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`task 04 Nunca: o timbre dos efeitos e o de antes > efeito countdown 1`] = `"osc triangle; freq set 440@0; gain set 0.22@0; gain exp 0.001@0.14; osc start 0; osc stop 0.15"`;
+
+exports[`task 04 Nunca: o timbre dos efeitos e o de antes > efeito empty 1`] = `"osc square; freq set 220@0; freq set 150@0.02; gain set 0.08@0; gain exp 0.001@0.05; osc start 0; osc stop 0.055"`;
+
+exports[`task 04 Nunca: o timbre dos efeitos e o de antes > efeito go 1`] = `"osc triangle; freq set 880@0; gain set 0.22@0; gain exp 0.001@0.28; osc start 0; osc stop 0.3"`;
+
+exports[`task 04 Nunca: o timbre dos efeitos e o de antes > efeito hitConfirm 1`] = `"osc sine; freq set 1320@0; freq set 1760@0.03; gain set 0.24@0; gain exp 0.001@0.11; osc start 0; osc stop 0.12"`;
+
+exports[`task 04 Nunca: o timbre dos efeitos e o de antes > efeito jump 1`] = `"osc sine; freq set 150@0; freq exp 330@0.1; gain set 0.15@0; gain exp 0.001@0.13; osc start 0; osc stop 0.14"`;
+
+exports[`task 04 Nunca: o timbre dos efeitos e o de antes > efeito knocked 1`] = `"osc sawtooth; freq set 190@0; freq exp 38@0.24; gain set 0.45@0; gain exp 0.001@0.25; osc start 0; osc stop 0.26"`;
+
+exports[`task 04 Nunca: o timbre dos efeitos e o de antes > efeito pistol 1`] = `"osc triangle; freq set 620@0; freq exp 135@0.085; gain set 0.24@0; gain exp 0.001@0.09; osc start 0; osc stop 0.095; filter highpass; freq set 1200@0; gain set 0.12@0; gain exp 0.001@0.06; noise start 0; noise stop 0.065"`;
+
+exports[`task 04 Nunca: o timbre dos efeitos e o de antes > efeito reload 1`] = `"osc sine; freq set 587.33@0; gain set 0.14@0; gain exp 0.001@0.11; osc start 0; osc stop 0.12; osc sine; freq set 880@0.045; gain set 0.14@0.045; gain exp 0.001@0.155; osc start 0.045; osc stop 0.165"`;
+
+exports[`task 04 Nunca: o timbre dos efeitos e o de antes > efeito revolver 1`] = `"osc sine; freq set 240@0; freq exp 26@0.34; gain set 0.62@0; gain exp 0.001@0.36; osc start 0; osc stop 0.37; osc sawtooth; freq set 920@0; freq exp 120@0.14; gain set 0.24@0; gain exp 0.001@0.15; osc start 0; osc stop 0.16; filter bandpass; freq set 1500@0; freq exp 220@0.3; q=0.7; gain set 0.45@0; gain exp 0.001@0.31; noise start 0; noise stop 0.32"`;
+
+exports[`task 04 Nunca: o timbre dos efeitos e o de antes > efeito shotgun 1`] = `"osc triangle; freq set 165@0; freq exp 34@0.22; gain set 0.48@0; gain exp 0.001@0.24; osc start 0; osc stop 0.25; filter lowpass; freq set 2400@0; freq exp 280@0.22; gain set 0.36@0; gain exp 0.001@0.22; noise start 0; noise stop 0.23"`;
+
+exports[`task 04 Nunca: o timbre dos efeitos e o de antes > efeito slide 1`] = `"filter bandpass; freq set 900@0; freq exp 350@0.14; gain set 0.12@0; gain exp 0.001@0.15; noise start 0; noise stop 0.16"`;
+
+exports[`task 04 Nunca: o timbre dos efeitos e o de antes > efeito smg 1`] = `"osc sawtooth; freq set 460@0; freq exp 110@0.07; gain set 0.16@0; gain exp 0.001@0.075; osc start 0; osc stop 0.08"`;
+
+exports[`task 04 Nunca: o timbre dos efeitos e o de antes > efeito sniper 1`] = `"osc sine; freq set 320@0; freq exp 22@0.52; gain set 0.75@0; gain exp 0.001@0.55; osc start 0; osc stop 0.56; osc sawtooth; freq set 1850@0; freq exp 140@0.28; gain set 0.32@0; gain exp 0.001@0.3; osc start 0; osc stop 0.31; filter lowpass; freq set 4200@0; freq exp 180@0.45; gain set 0.55@0; gain exp 0.001@0.46; noise start 0; noise stop 0.48"`;
+
+exports[`task 04 Nunca: o timbre dos efeitos e o de antes > efeito victory 1`] = `"osc triangle; freq set 523.25@0; gain set 0.18@0; gain exp 0.001@0.38; osc start 0; osc stop 0.4; osc triangle; freq set 659.25@0.055; gain set 0.18@0.055; gain exp 0.001@0.435; osc start 0.055; osc stop 0.455; osc triangle; freq set 783.99@0.11; gain set 0.18@0.11; gain exp 0.001@0.49; osc start 0.11; osc stop 0.51; osc triangle; freq set 1046.5@0.165; gain set 0.18@0.165; gain exp 0.001@0.545; osc start 0.165; osc stop 0.565"`;
+
+exports[`task 04 Nunca: o timbre dos efeitos e o de antes > efeito wallJump 1`] = `"osc sine; freq set 210@0; freq exp 520@0.12; gain set 0.22@0; gain exp 0.001@0.13; osc start 0; osc stop 0.14"`;

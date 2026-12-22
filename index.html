@@ -13,11 +13,14 @@
     <div id="hud">
       <canvas id="speed-lines"></canvas>
       <div id="screen-flash"></div>
+      <div id="void-flash"></div>
       <div id="sniper-scope">
         <div class="scope-ring"></div>
         <div class="scope-h"></div>
         <div class="scope-v"></div>
       </div>
+
+      <div id="sound-toast" class="tele-pill hidden" role="status"></div>
 
       <!-- Top Telemetry -->
       <div id="top-bar">
@@ -85,6 +88,7 @@
     <!-- 1. NEW TITLE / SPLASH SCREEN (TELA INICIAL VOIDKICK) -->
     <div id="home-overlay" class="overlay visible">
       <div class="home-box">
+        <div class="sound-controls home-sound"></div>
         <button id="btn-home-theme" class="icon-btn home-theme-btn" type="button" title="Tema [T]">☀</button>
 
         <div class="hero-badge">LOW-G RECOIL PARKOUR</div>
@@ -114,6 +118,7 @@
           <span><kbd>RMB</kbd> MIRAR</span>
           <span><kbd>1-2 / SCROLL</kbd> ARMAS</span>
           <span><kbd>T</kbd> TEMA</span>
+          <span><kbd>M</kbd> SOM</span>
         </div>
       </div>
     </div>
@@ -132,6 +137,8 @@
               <button type="button" class="mode-btn" data-mode="contest">CONTEST</button>
               <button type="button" class="mode-btn" data-mode="speed">SPEED</button>
             </div>
+            <button id="btn-ghost" class="sec-btn small-btn" type="button">FANTASMA: ON</button>
+            <div class="sound-controls"></div>
             <button id="btn-theme" class="icon-btn" type="button" title="Tema [T]">☀</button>
           </div>
         </div>
@@ -148,6 +155,7 @@
             <span><kbd>RMB</kbd> MIRAR</span>
             <span><kbd>1-2 / SCROLL</kbd> ARMA</span>
             <span><kbd>R</kbd> RESET</span>
+            <span><kbd>M</kbd> SOM</span>
           </div>
           <button id="btn-play" class="primary-btn" type="button">▶ JOGAR</button>
         </div>
@@ -165,6 +173,8 @@
           </div>
           <div class="header-controls">
             <span id="mp-net-status" class="mp-status-badge">DESCONECTADO</span>
+            <button id="btn-mp-hide-code" class="sec-btn small-btn" type="button">OCULTAR CÓDIGO</button>
+            <div class="sound-controls"></div>
             <button id="btn-mp-theme" class="icon-btn" type="button" title="Tema [T]">☀</button>
           </div>
         </div>
@@ -182,7 +192,7 @@
 
           <div class="mp-field code-field">
             <label for="mp-code-input">CÓDIGO</label>
-            <input id="mp-code-input" type="text" maxlength="6" placeholder="A7K9" />
+            <input id="mp-code-input" type="text" maxlength="6" placeholder="A7K9" autocomplete="off" />
           </div>
 
           <button id="btn-mp-join" class="sec-btn small-action" type="button">ENTRAR NA SALA</button>
@@ -203,7 +213,13 @@
         </div>
 
         <!-- Connected Players Roster -->
-        <div id="mp-roster" class="mp-roster"></div>
+        <div class="mp-roster-row">
+          <div id="mp-roster" class="mp-roster"></div>
+          <div class="mp-color-field">
+            <span class="mp-color-label">COR DO ROBÔ</span>
+            <div id="mp-color-picker" class="mp-color-picker" role="group" aria-label="COR DO ROBÔ"></div>
+          </div>
+        </div>
 
         <!-- Player's Personal Arsenal Choice (5 Weapons incl. SNIPER!) -->
         <div id="mp-weapon-select" class="weapon-grid"></div>

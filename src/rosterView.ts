@@ -8,8 +8,13 @@ function createSpan(text: string, className = ''): HTMLSpanElement {
   return span;
 }
 
+// Com mais jogadores que isto, a lista fica compacta para o menu não ganhar rolagem.
+const CHIPS_BEFORE_CROWDED = 5;
+const ROWS_BEFORE_CROWDED = 4;
+
 export function renderRosterChips(container: HTMLElement, players: MpPlayerInfo[]): void {
   container.textContent = '';
+  container.classList.toggle('crowded', players.length > CHIPS_BEFORE_CROWDED);
   for (const p of players) {
     const chip = document.createElement('div');
     chip.className = 'mp-player-chip';
@@ -27,6 +32,7 @@ export function renderRosterChips(container: HTMLElement, players: MpPlayerInfo[
 
 export function renderWinnerBoard(container: HTMLElement, players: MpPlayerInfo[]): void {
   container.textContent = '';
+  container.classList.toggle('crowded', players.length > ROWS_BEFORE_CROWDED);
   const sorted = [...players].sort((a, b) => b.wins - a.wins);
   sorted.forEach((p, idx) => {
     const row = document.createElement('div');

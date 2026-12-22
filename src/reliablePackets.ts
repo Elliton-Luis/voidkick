@@ -1,5 +1,6 @@
 import { LEVELS } from './levels';
 import type { MpMatchPhase, MpPlayerInfo } from './multiplayer';
+import { MAX_PLAYERS } from './spawnGrid';
 import { WeaponId } from './types';
 import { ShotTraceEvent, WEAPON_ORDER } from './weapons';
 
@@ -14,7 +15,9 @@ export interface ShotPacket {
 }
 
 export type MpPacket =
-  | { t: 'join'; name: string }
+  | { t: 'join'; name: string; color?: string }
+  | { t: 'set_color'; color: string }
+  | { t: 'room_full' }
   | { t: 'roster'; players: MpPlayerInfo[]; levelIndex: number; phase: MpMatchPhase }
   | { t: 'start_race'; levelIndex: number }
   | ShotPacket
@@ -67,6 +70,8 @@ export function unpackShotTraces(packet: ShotPacket): ShotTraceEvent[] {
 }
 
 const isText = (value: unknown): boolean => typeof value === 'string';
+const isHexColor = (value: unknown): boolean =>
+  typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
 const isNumber = (value: unknown): boolean => Number.isFinite(value);
 const isWeapon = (value: unknown): boolean => WEAPON_ORDER.includes(value as WeaponId);
 const isVector = (value: unknown): boolean =>
@@ -83,15 +88,18 @@ function isPlayer(value: unknown): boolean {
   if (!value || typeof value !== 'object') return false;
   const p = value as Record<string, unknown>;
   return (
-    isText(p.id) && isText(p.name) && isText(p.color) &&
+    isText(p.id) && isText(p.name) && isHexColor(p.color) &&
     isNumber(p.wins) && isNumber(p.slotIndex) && isNumber(p.netId)
   );
 }
 
-const isPlayerList = (value: unknown): boolean => Array.isArray(value) && value.every(isPlayer);
+const isPlayerList = (value: unknown): boolean =>
+  Array.isArray(value) && value.length <= MAX_PLAYERS && value.every(isPlayer);
 
 const PACKET_CHECKS: Record<MpPacket['t'], (p: Record<string, unknown>) => boolean> = {
-  join: (p) => isText(p.name),
+  join: (p) => isText(p.name) && (p.color === undefined || isHexColor(p.color)),
+  set_color: (p) => isHexColor(p.color),
+  room_full: () => true,
   roster: (p) => isPlayerList(p.players) && isLevelIndex(p.levelIndex),
   start_race: (p) => isLevelIndex(p.levelIndex),
   shot: (p) =>

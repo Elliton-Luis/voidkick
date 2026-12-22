@@ -22,8 +22,15 @@ class FakeAudioContext {
   }
 }
 
-function unlockedAudio(): SynthAudio {
+// A trilha fica desligada: este arquivo conta so os agendamentos do vento.
+function windOnlyAudio(): SynthAudio {
   const audio = new SynthAudio();
+  audio.applySettings({ volume: 1, isMuted: false, isMusicOn: false });
+  return audio;
+}
+
+function unlockedAudio(): SynthAudio {
+  const audio = windOnlyAudio();
   audio.unlock();
   return audio;
 }
@@ -37,13 +44,13 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('task 02 comp. 10: updateWind', () => {
   it('nao agenda nada antes de unlock', () => {
-    new SynthAudio().updateWind(45);
+    windOnlyAudio().updateWind(45);
 
     expect(schedule).not.toHaveBeenCalled();
   });
 
   it('agenda o primeiro alvo depois de unlock, mesmo com alvo zero', () => {
-    const audio = new SynthAudio();
+    const audio = windOnlyAudio();
     audio.updateWind(0);
     audio.unlock();
 

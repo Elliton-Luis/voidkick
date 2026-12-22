@@ -27,11 +27,19 @@ Propel yourself across floating monoliths and moving platforms over the void usi
 | `1-2` / `Scroll` | Switch Weapon |
 | `R` | Restart (solo) / Respawn (multiplayer) |
 | `T` | Toggle Light / Dark Theme |
+| `M` | Mute / Unmute |
+
+Volume, mute and music controls are also in every menu header. The soundtrack is generated in code and can be turned off on its own.
+
+## Solo ghost
+When you set a new record, the game saves that run. A translucent robot replays it the next time you play the same map and mode. Turn it off with **FANTASMA** in the solo menu.
 
 ## Multiplayer
 1. One player clicks **CRIAR SALA** and shares the 4-letter code (or **COPIAR LINK**).
 2. Others enter the code and click **ENTRAR**.
 3. The host picks the map and starts the race.
+
+A room holds up to 8 players, each with a unique robot color picked in the lobby. **OCULTAR CÓDIGO** hides the room code on screen for streaming; the copy buttons still work.
 
 Every player in a room must run the same version of the game.
 

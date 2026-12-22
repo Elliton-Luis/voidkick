@@ -201,6 +201,7 @@ export const LEVELS: LevelDef[] = [
       // Center shortcut across the ring (requires 3 hops + climbing +38m!)
       {
         pos: [34, 15.0, -48],
+        isShortcut: true,
         size: [7.0, 1.6, 10],
         rot: [22, -55, 18],
         kind: 'moving',
@@ -208,12 +209,13 @@ export const LEVELS: LevelDef[] = [
       },
       {
         pos: [66, 26.0, -72],
+        isShortcut: true,
         size: [7.5, 28.0, 7.5],
         rot: [10, 0, -12],
         kind: 'moving',
         motion: { spinDeg: [0, 36, 0] },
       },
-      { pos: [98, 33.5, -48], size: [7.5, 1.6, 10], rot: [20, -125, -18], kind: 'angled' },
+      { pos: [98, 33.5, -48], size: [7.5, 1.6, 10], rot: [20, -125, -18], kind: 'angled', isShortcut: true },
       { pos: [128, 38.0, -24], size: [15, 2.0, 15], rot: [0, 180, 0], kind: 'goal' },
     ],
   },
