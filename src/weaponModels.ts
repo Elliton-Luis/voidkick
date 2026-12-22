@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeChildMeshesByMaterial } from './mergeMeshes';
 import { WeaponId } from './types';
 
 interface WeaponMaterials {
@@ -246,7 +247,8 @@ function buildPistol(): THREE.Group {
   g.add(box(0.014, 0.018, 0.018, m.glow, 0.022, 0.1, 0.09));
 
   // Lower polymer/obsidian frame + under-barrel micro-laser
-  g.add(box(0.066, 0.046, 0.28, m.obsidian, 0, -0.012, -0.03));
+  // Traseira recuada 0,0002: coplanar a outra peça, a face visível mudava ao juntar as malhas.
+  g.add(box(0.066, 0.046, 0.2798, m.obsidian, 0, -0.012, -0.0301));
   g.add(box(0.048, 0.036, 0.1, m.gunmetal, 0, -0.046, -0.12));
   g.add(cyl(0.012, 0.012, 0.02, 8, m.glow, 0, -0.046, -0.172));
 
@@ -269,7 +271,8 @@ function buildSmg(): THREE.Group {
 
   // Angular PDW main chassis
   g.add(box(0.096, 0.125, 0.4, m.obsidian, 0, 0.012, 0.0));
-  g.add(box(0.074, 0.032, 0.44, m.titanium, 0, 0.082, -0.02));
+  // Traseira recuada 0,0002: coplanar a outra peça, a face visível mudava ao juntar as malhas.
+  g.add(box(0.074, 0.032, 0.4398, m.titanium, 0, 0.082, -0.0201));
 
   // Integrated micro reflex holo-sight
   g.add(box(0.064, 0.052, 0.11, m.gunmetal, 0, 0.118, 0.02));
@@ -298,21 +301,55 @@ function buildSmg(): THREE.Group {
   return g;
 }
 
+const WEAPON_BUILDERS: Record<WeaponId, () => THREE.Group> = {
+  sniper: buildSniper,
+  revolver: buildRevolver,
+  shotgun: buildShotgun,
+  pistol: buildPistol,
+  smg: buildSmg,
+};
+
+export type WeaponUsage = 'viewmodel' | 'avatar';
+
+const weaponPrototypes = new Map<string, THREE.Group>();
+
+function buildMergedWeapon(id: WeaponId): THREE.Group {
+  const weapon = WEAPON_BUILDERS[id]();
+  mergeChildMeshesByMaterial(weapon);
+  return weapon;
+}
+
+function cloneWithOwnMaterials(weapon: THREE.Group): THREE.Group {
+  const copy = weapon.clone();
+  const meshes = copy.children as THREE.Mesh<THREE.BufferGeometry, THREE.Material>[];
+  // A ordem dos ids dos materiais define a ordem de desenho: os clones a mantêm.
+  [...meshes]
+    .sort((a, b) => a.material.id - b.material.id)
+    .forEach((mesh) => {
+      mesh.material = mesh.material.clone();
+    });
+  return copy;
+}
+
+function getWeaponPrototype(id: WeaponId, usage: WeaponUsage): THREE.Group {
+  const key = `${usage}:${id}`;
+  let prototype = weaponPrototypes.get(key);
+  if (!prototype) {
+    prototype =
+      usage === 'avatar'
+        ? cloneWithOwnMaterials(getWeaponPrototype(id, 'viewmodel'))
+        : buildMergedWeapon(id);
+    weaponPrototypes.set(key, prototype);
+  }
+  return prototype;
+}
+
 /**
  * Builds a complete, editable Three.js futuristic 3D weapon model.
  * Used both for the first-person viewmodel AND the live 3D rotating menu cards!
+ * As cópias do mesmo uso compartilham geometrias e materiais: quem usa não deve liberá-los.
+ * Os usos têm materiais separados porque as cenas têm luzes diferentes.
  */
-export function buildWeaponMesh(id: WeaponId): THREE.Group {
-  switch (id) {
-    case 'sniper':
-      return buildSniper();
-    case 'revolver':
-      return buildRevolver();
-    case 'shotgun':
-      return buildShotgun();
-    case 'pistol':
-      return buildPistol();
-    case 'smg':
-      return buildSmg();
-  }
+export function buildWeaponMesh(id: WeaponId, usage: WeaponUsage = 'viewmodel'): THREE.Group {
+  return getWeaponPrototype(id, usage).clone();
 }

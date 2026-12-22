@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import { SynthAudio } from './audio';
+import { disposeGeometries } from './disposeGeometries';
+import { LevelMeshBuilder } from './levelMeshes';
+import { mergeChildMeshesByMaterial } from './mergeMeshes';
 import { LEVELS } from './levels';
 import { MpPlayerInfo, MultiplayerManager } from './multiplayer';
 import { createOBBBlocks, updateOBBBlocksMotion } from './physics';
 import { PlayerController } from './player';
-import { BlockKind, GameMode, LevelDef, OBBBlock, ThemeMode, WeaponId } from './types';
+import { renderRosterChips, renderWinnerBoard } from './rosterView';
+import { GameMode, LevelDef, OBBBlock, RemotePlayerTarget, ThemeMode, WeaponId } from './types';
 import { WeaponMenuPreviewer } from './weaponPreview';
 import { FireOutcome, WEAPON_ORDER, WEAPON_SPECS, WeaponSystem } from './weapons';
 
@@ -13,6 +17,7 @@ const THEME_STORAGE_KEY = 'void_recoil_theme';
 const LOADOUT_STORAGE_KEY = 'void_recoil_loadout';
 const MODE_STORAGE_KEY = 'void_recoil_mode';
 const NICK_STORAGE_KEY = 'voidkick_nick';
+const NO_TARGETS: RemotePlayerTarget[] = [];
 
 const WEAPON_UI_META: Record<WeaponId, { code: string; power: number }> = {
   sniper: { code: 'SNP', power: 5 },
@@ -52,7 +57,8 @@ class VoidkickGame {
   private currentLevel: LevelDef = LEVELS[0];
   private mpSpawnOffsetX = 0;
   private obbBlocks: OBBBlock[] = [];
-  private blockMeshes: THREE.Mesh[] = [];
+  private movingMeshes = new Map<number, THREE.Mesh>();
+  private levelMeshBuilder = new LevelMeshBuilder();
   private levelGroup = new THREE.Group();
   private voidDecorGroup = new THREE.Group();
   private goalPortalGroup = new THREE.Group();
@@ -68,6 +74,14 @@ class VoidkickGame {
   private flashAlpha = 0;
   private lastAttacker: { name: string; weapon: WeaponId; timer: number } | null = null;
   private lastTime = performance.now();
+  private goalPosition = new THREE.Vector3();
+
+  // Último valor escrito na tela, para só tocar o DOM quando muda
+  private shownSpeed: number | null = null;
+  private shownSurface: string | null = null;
+  private shownContact: string | null = null;
+  private shownWeaponHUD = '';
+  private hasSpeedLines = false;
 
   // Overlays & Elements
   private elHome = document.getElementById('home-overlay')!;
@@ -194,6 +208,9 @@ class VoidkickGame {
     this.onResize();
 
     this.loadLevel(0);
+    // Compila os shaders na partida: o primeiro tiro não engasga.
+    this.renderer.compile(this.scene, this.camera);
+    this.renderer.compile(this.weapons.viewScene, this.weapons.viewCamera);
 
     // Check URL `?room=XXXX` invite link!
     const params = new URLSearchParams(window.location.search);
@@ -205,8 +222,19 @@ class VoidkickGame {
       this.showScreen('home');
     }
 
+    this.speedCanvas.style.visibility = 'hidden';
     requestAnimationFrame(this.animate);
+    requestAnimationFrame(this.schedulePreviewPrewarm);
   }
+
+  private schedulePreviewPrewarm = (): void => {
+    const prewarm = () => this.weaponPreviewer.prewarm();
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(prewarm);
+    } else {
+      setTimeout(prewarm, 0);
+    }
+  };
 
   private loadSavedLoadout(): WeaponId[] {
     try {
@@ -239,6 +267,7 @@ class VoidkickGame {
 
     if (screen === 'mp') {
       this.setEffectiveMode('multiplayer');
+      this.mp.preload();
     } else if (screen === 'solo') {
       this.setEffectiveMode(this.soloMode);
     }
@@ -302,6 +331,7 @@ class VoidkickGame {
       flatShading: true,
       roughness: 0.6,
     });
+    const shards = new THREE.Group();
     for (let i = 0; i < 56; i++) {
       const mesh = new THREE.Mesh(shardGeo, this.shardMat);
       const side = i % 2 === 0 ? 1 : -1;
@@ -312,8 +342,10 @@ class VoidkickGame {
       );
       mesh.scale.set(4 + Math.random() * 10, 6 + Math.random() * 18, 4 + Math.random() * 10);
       mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-      this.voidDecorGroup.add(mesh);
+      shards.add(mesh);
     }
+    mergeChildMeshesByMaterial(shards);
+    this.voidDecorGroup.add(shards);
 
     this.rebuildVoidGrid();
   }
@@ -323,6 +355,7 @@ class VoidkickGame {
     if (this.voidGrid) {
       this.scene.remove(this.voidGrid);
       this.voidGrid.geometry.dispose();
+      (this.voidGrid.material as THREE.Material).dispose();
     }
     if (this.theme === 'light') {
       this.voidGrid = new THREE.GridHelper(1100, 68, 0x93b4e8, 0xc8daf7);
@@ -550,18 +583,7 @@ class VoidkickGame {
   }
 
   private renderMpRoster(players: MpPlayerInfo[]): void {
-    this.elMpRoster.innerHTML = '';
-    for (const p of players) {
-      const chip = document.createElement('div');
-      chip.className = 'mp-player-chip';
-      chip.style.borderColor = p.color;
-      chip.innerHTML = `
-        <span class="mp-chip-dot" style="background:${p.color}"></span>
-        <span>${p.name}${p.isHost ? ' [HOST]' : ''}</span>
-        <span class="mp-chip-wins">🏆 ${p.wins}</span>
-      `;
-      this.elMpRoster.appendChild(chip);
-    }
+    renderRosterChips(this.elMpRoster, players);
   }
 
   private syncMpControls(): void {
@@ -809,7 +831,7 @@ class VoidkickGame {
 
       if (e.button === 0) {
         this.weapons.isTriggerHeld = true;
-        const targets = this.gameMode === 'multiplayer' ? this.mp.getRemoteTargets() : [];
+        const targets = this.gameMode === 'multiplayer' ? this.mp.getRemoteTargets() : NO_TARGETS;
         const outcome = this.weapons.fireOnce(
           this.player,
           this.camera,
@@ -994,167 +1016,24 @@ class VoidkickGame {
     }
   }
 
-  private getBlockPalette(kind: BlockKind, isMoving: boolean): { fill: number; edge: number } {
-    if (isMoving || kind === 'moving') {
-      return this.theme === 'light'
-        ? { fill: 0xfdf2f8, edge: 0xdb2777 }
-        : { fill: 0x2f163b, edge: 0xf472b6 };
-    }
-
-    if (this.theme === 'light') {
-      switch (kind) {
-        case 'start':
-          return { fill: 0xecfdf5, edge: 0x059669 };
-        case 'angled':
-          return { fill: 0xfff7ed, edge: 0xea580c };
-        case 'wall':
-          return { fill: 0xe0f2fe, edge: 0x0284c7 };
-        case 'goal':
-          return { fill: 0xfef9c3, edge: 0xd97706 };
-        case 'normal':
-        default:
-          return { fill: 0xf8fafc, edge: 0x2563eb };
-      }
-    }
-
-    switch (kind) {
-      case 'start':
-        return { fill: 0x1e2c4f, edge: 0x39e58c };
-      case 'angled':
-        return { fill: 0x2b1d3d, edge: 0xff8c24 };
-      case 'wall':
-        return { fill: 0x1c2847, edge: 0x26d9ff };
-      case 'goal':
-        return { fill: 0x2b2416, edge: 0xffd54a };
-      case 'normal':
-      default:
-        return { fill: 0x1a2238, edge: 0x6f95ff };
-    }
-  }
-
   private buildLevelMeshes(): void {
-    while (this.levelGroup.children.length > 0) {
-      const child = this.levelGroup.children[0];
-      this.levelGroup.remove(child);
-    }
-    this.blockMeshes = [];
+    this.scene.remove(this.levelGroup);
+    disposeGeometries(this.levelGroup);
 
-    const railColor = this.theme === 'light' ? 0xdb2777 : 0xf472b6;
-    const nodeGeo = new THREE.OctahedronGeometry(0.48, 0);
-    const nodeMat = new THREE.MeshBasicMaterial({
-      color: railColor,
-      transparent: true,
-      opacity: 0.75,
-    });
-
-    for (const block of this.obbBlocks) {
-      const hasMotion = Boolean(block.motion);
-      const palette = this.getBlockPalette(block.kind, hasMotion);
-      const geo = new THREE.BoxGeometry(block.size.x, block.size.y, block.size.z);
-      const mat = new THREE.MeshStandardMaterial({
-        color: palette.fill,
-        flatShading: true,
-        roughness: this.theme === 'light' ? 0.62 : 0.5,
-        metalness: this.theme === 'light' ? 0.08 : 0.2,
-      });
-
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.copy(block.pos);
-      mesh.quaternion.copy(block.quat);
-
-      const edgesGeo = new THREE.EdgesGeometry(geo);
-      const edgesMat = new THREE.LineBasicMaterial({ color: palette.edge });
-      mesh.add(new THREE.LineSegments(edgesGeo, edgesMat));
-
-      const trimGeo = new THREE.BoxGeometry(
-        Math.max(0.2, block.size.x * 0.84),
-        block.size.y + 0.03,
-        Math.max(0.2, block.size.z * 0.84)
-      );
-      const trimEdges = new THREE.EdgesGeometry(trimGeo);
-      const trimMat = new THREE.LineBasicMaterial({
-        color: palette.edge,
-        transparent: true,
-        opacity: this.theme === 'light' ? 0.38 : 0.28,
-      });
-      mesh.add(new THREE.LineSegments(trimEdges, trimMat));
-
-      if (hasMotion) {
-        const coreBand = new THREE.Mesh(
-          new THREE.BoxGeometry(
-            block.size.x * 0.35,
-            Math.min(0.45, block.size.y * 0.4),
-            block.size.z * 0.35
-          ),
-          new THREE.MeshBasicMaterial({ color: palette.edge })
-        );
-        coreBand.position.y = -block.halfSize.y * 0.3;
-        mesh.add(coreBand);
-      }
-
-      this.levelGroup.add(mesh);
-      this.blockMeshes.push(mesh);
-
-      if (block.motion?.offset) {
-        const off = new THREE.Vector3(...block.motion.offset);
-        const pA = block.basePos.clone().sub(off);
-        const pB = block.basePos.clone().add(off);
-
-        const lineGeo = new THREE.BufferGeometry().setFromPoints([pA, pB]);
-        const lineMat = new THREE.LineBasicMaterial({
-          color: railColor,
-          transparent: true,
-          opacity: this.theme === 'light' ? 0.55 : 0.45,
-        });
-        this.levelGroup.add(new THREE.Line(lineGeo, lineMat));
-
-        const markerA = new THREE.Mesh(nodeGeo, nodeMat);
-        markerA.position.copy(pA);
-        const markerB = new THREE.Mesh(nodeGeo, nodeMat);
-        markerB.position.copy(pB);
-        this.levelGroup.add(markerA, markerB);
-      }
-    }
-
-    this.goalPortalGroup = new THREE.Group();
-    this.goalPortalGroup.position.set(...this.currentLevel.goalPos);
-
-    const ringColor = this.theme === 'light' ? 0xf59e0b : 0xffd54a;
-    const innerColor = this.theme === 'light' ? 0x0284c7 : 0x26d9ff;
-    const coreColor = this.theme === 'light' ? 0xff5722 : 0xffffff;
-
-    const ringGeo = new THREE.TorusGeometry(this.currentLevel.goalRadius * 0.85, 0.3, 6, 12);
-    const ringMesh = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: ringColor }));
-
-    const innerRingGeo = new THREE.TorusGeometry(this.currentLevel.goalRadius * 0.56, 0.14, 5, 8);
-    const innerRing = new THREE.Mesh(innerRingGeo, new THREE.MeshBasicMaterial({ color: innerColor }));
-
-    const coreGeo = new THREE.OctahedronGeometry(1.15, 0);
-    const coreMesh = new THREE.Mesh(coreGeo, new THREE.MeshBasicMaterial({ color: coreColor }));
-
-    const beamGeo = new THREE.CylinderGeometry(0.5, 2.2, 160, 6, 1, true);
-    const beamMat = new THREE.MeshBasicMaterial({
-      color: ringColor,
-      transparent: true,
-      opacity: this.theme === 'light' ? 0.2 : 0.12,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const beamMesh = new THREE.Mesh(beamGeo, beamMat);
-    beamMesh.position.y = 75;
-
-    this.goalPortalGroup.add(ringMesh, innerRing, coreMesh, beamMesh);
-    this.levelGroup.add(this.goalPortalGroup);
+    const meshes = this.levelMeshBuilder.build(this.obbBlocks, this.currentLevel, this.theme);
+    this.levelGroup = meshes.root;
+    this.movingMeshes = meshes.movingMeshes;
+    this.goalPortalGroup = meshes.goalPortal;
+    this.scene.add(this.levelGroup);
   }
 
   private syncBlockMeshes(): void {
-    for (let i = 0; i < this.obbBlocks.length; i++) {
-      const b = this.obbBlocks[i];
-      if (!b.motion) continue;
-      const m = this.blockMeshes[i];
-      if (m) {
-        m.position.copy(b.pos);
-        m.quaternion.copy(b.quat);
+    for (const block of this.obbBlocks) {
+      if (!block.motion) continue;
+      const mesh = this.movingMeshes.get(block.id);
+      if (mesh) {
+        mesh.position.copy(block.pos);
+        mesh.quaternion.copy(block.quat);
       }
     }
   }
@@ -1163,6 +1042,7 @@ class VoidkickGame {
     this.currentLevelIndex = index;
     this.currentLevel = LEVELS[index];
     this.obbBlocks = createOBBBlocks(this.currentLevel.blocks);
+    this.goalPosition.set(...this.currentLevel.goalPos);
 
     this.buildLevelMeshes();
     this.voidGrid.position.y = this.currentLevel.voidY - 14;
@@ -1221,6 +1101,12 @@ class VoidkickGame {
     const active = this.weapons.currentWeapon;
     const spec = WEAPON_SPECS[active];
     const currentAmmo = this.weapons.getAvailableShots(active);
+    const loadoutShots = this.weapons.loadout.map(
+      (wId) => `${wId}:${this.weapons.getAvailableShots(wId)}`
+    );
+    const shown = `${active}:${currentAmmo}|${loadoutShots.join('|')}`;
+    if (shown === this.shownWeaponHUD) return;
+    this.shownWeaponHUD = shown;
 
     this.elWeaponTabs.innerHTML = '';
     this.weapons.loadout.forEach((wId, idx) => {
@@ -1310,15 +1196,7 @@ class VoidkickGame {
 
     const board = document.getElementById('vic-mp-board')!;
     board.classList.remove('hidden');
-    board.innerHTML = '';
-    const sorted = [...players].sort((a, b) => b.wins - a.wins);
-    sorted.forEach((p, idx) => {
-      const row = document.createElement('div');
-      row.className = 'mp-board-row';
-      row.style.borderLeft = `4px solid ${p.color}`;
-      row.innerHTML = `<span>#${idx + 1} ${p.name}</span><span>🏆 ${p.wins}</span>`;
-      board.appendChild(row);
-    });
+    renderWinnerBoard(board, players);
 
     const btnRetry = document.getElementById('btn-retry') as HTMLButtonElement;
     const btnNext = document.getElementById('btn-next') as HTMLButtonElement;
@@ -1353,12 +1231,19 @@ class VoidkickGame {
   private drawSpeedLines(speed: number, timeSec: number): void {
     const w = this.speedCanvas.width;
     const h = this.speedCanvas.height;
-    this.speedCtx.clearRect(0, 0, w, h);
+    if (this.hasSpeedLines) {
+      this.speedCtx.clearRect(0, 0, w, h);
+    }
 
-    if (this.weapons.isScoped) return;
-
-    const intensity = THREE.MathUtils.clamp((speed - 15) / 24, 0, 1);
-    if (intensity <= 0.02) return;
+    const intensity = this.weapons.isScoped
+      ? 0
+      : THREE.MathUtils.clamp((speed - 15) / 24, 0, 1);
+    const visible = intensity > 0.02;
+    if (visible !== this.hasSpeedLines) {
+      this.speedCanvas.style.visibility = visible ? '' : 'hidden';
+      this.hasSpeedLines = visible;
+    }
+    if (!visible) return;
 
     const cx = w * 0.5;
     const cy = h * 0.5;
@@ -1396,6 +1281,33 @@ class VoidkickGame {
     this.renderer.setSize(w, h);
     this.speedCanvas.width = w;
     this.speedCanvas.height = h;
+  }
+
+  private showSpeed(kmh: number): void {
+    if (kmh === this.shownSpeed) return;
+    this.shownSpeed = kmh;
+    this.elSpeed.textContent = String(kmh);
+  }
+
+  private showSurfaceContact(): void {
+    const canJump = this.player.canJumpNow();
+    const isWallContact = this.player.isTouchingSurface && !this.player.isFloorLike;
+    const isReady = canJump && !isWallContact;
+    const surface = `${isReady}:${isWallContact}`;
+    if (surface !== this.shownSurface) {
+      this.shownSurface = surface;
+      this.elSurfaceInd.classList.toggle('ready', isReady);
+      this.elSurfaceInd.classList.toggle('wall', isWallContact);
+    }
+
+    let contact = canJump ? 'wall' : '';
+    if (this.player.isTouchingSurface) {
+      contact = this.player.isFloorLike ? 'grounded' : 'wall';
+    }
+    if (contact !== this.shownContact) {
+      this.shownContact = contact;
+      this.elContactLed.className = contact;
+    }
   }
 
   private animate = (now: number): void => {
@@ -1481,7 +1393,8 @@ class VoidkickGame {
 
       this.syncCamera(dt);
 
-      const remoteTargets = this.gameMode === 'multiplayer' ? this.mp.getRemoteTargets() : [];
+      const remoteTargets =
+        this.gameMode === 'multiplayer' ? this.mp.getRemoteTargets() : NO_TARGETS;
       this.weapons.update(
         dt,
         this.player,
@@ -1508,8 +1421,7 @@ class VoidkickGame {
       }
 
       // Check Goal Portal
-      const goalVec = new THREE.Vector3(...this.currentLevel.goalPos);
-      if (this.player.pos.distanceTo(goalVec) <= this.currentLevel.goalRadius + 0.65) {
+      if (this.player.pos.distanceTo(this.goalPosition) <= this.currentLevel.goalRadius + 0.65) {
         if (this.gameMode === 'multiplayer') {
           this.mp.notifyLocalGoalReached();
         } else {
@@ -1518,23 +1430,10 @@ class VoidkickGame {
       }
 
       const speedMs = this.player.vel.length();
-      const kmh = Math.round(speedMs * 3.6);
-      this.elSpeed.textContent = String(kmh);
+      this.showSpeed(Math.round(speedMs * 3.6));
       this.audio.updateWind(speedMs);
       this.drawSpeedLines(speedMs, now * 0.001);
-
-      const canJump = this.player.canJumpNow();
-      const isWallContact = this.player.isTouchingSurface && !this.player.isFloorLike;
-      this.elSurfaceInd.classList.toggle('ready', canJump && !isWallContact);
-      this.elSurfaceInd.classList.toggle('wall', isWallContact);
-
-      if (this.player.isTouchingSurface) {
-        this.elContactLed.className = this.player.isFloorLike ? 'grounded' : 'wall';
-      } else if (canJump) {
-        this.elContactLed.className = 'wall';
-      } else {
-        this.elContactLed.className = '';
-      }
+      this.showSurfaceContact();
     } else {
       const previewTime = now * 0.001;
       updateOBBBlocksMotion(this.obbBlocks, previewTime);

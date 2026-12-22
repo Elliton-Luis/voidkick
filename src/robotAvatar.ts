@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { disposeGeometries } from './disposeGeometries';
+import { mergeChildMeshesByMaterial } from './mergeMeshes';
 import { WeaponId } from './types';
 import { buildWeaponMesh } from './weaponModels';
 import { WEAPON_ORDER } from './weapons';
@@ -15,6 +17,7 @@ export interface CyberRobotRig {
   weaponMeshes: Record<WeaponId, THREE.Group>;
   setWeapon: (id: WeaponId) => void;
   animate: (dt: number, vel: THREE.Vector3, isSliding: boolean, pitch: number) => void;
+  dispose: () => void;
 }
 
 function box(
@@ -128,6 +131,9 @@ export function buildCyberRobotAvatar(colorHex: string): CyberRobotRig {
   torsoGroup.add(cyl(0.055, 0.075, 0.14, 6, armorDark, -0.11, -0.04, 0.23, 0.18));
   torsoGroup.add(cyl(0.055, 0.075, 0.14, 6, armorDark, 0.11, -0.04, 0.23, 0.18));
 
+  // As chamas entram depois: elas animam separadas.
+  mergeChildMeshesByMaterial(torsoGroup);
+
   const flameGeo = new THREE.ConeGeometry(0.058, 0.24, 6);
   const flameL = new THREE.Mesh(flameGeo, flameMat);
   flameL.rotation.x = Math.PI + 0.18;
@@ -181,11 +187,9 @@ export function buildCyberRobotAvatar(colorHex: string): CyberRobotRig {
   const weaponAnchor = new THREE.Group();
   weaponAnchor.position.set(0.02, -0.24, -0.44);
   weaponAnchor.scale.setScalar(1.05);
-  rightArm.add(weaponAnchor);
-
   const weaponMeshes = {} as Record<WeaponId, THREE.Group>;
   for (const id of WEAPON_ORDER) {
-    const wm = buildWeaponMesh(id);
+    const wm = buildWeaponMesh(id, 'avatar');
     wm.visible = id === 'revolver';
     weaponAnchor.add(wm);
     weaponMeshes[id] = wm;
@@ -210,6 +214,8 @@ export function buildCyberRobotAvatar(colorHex: string): CyberRobotRig {
   const leftLeg = buildLeg(-0.15);
   const rightLeg = buildLeg(0.15);
   bodyPivot.add(leftLeg, rightLeg);
+  [headGroup, leftArm, rightArm, leftLeg, rightLeg].forEach(mergeChildMeshesByMaterial);
+  rightArm.add(weaponAnchor);
 
   let stridePhase = 0;
 
@@ -266,6 +272,15 @@ export function buildCyberRobotAvatar(colorHex: string): CyberRobotRig {
     }
   };
 
+  const dispose = (): void => {
+    // As armas saem antes: as geometrias delas são compartilhadas.
+    weaponAnchor.removeFromParent();
+    disposeGeometries(root);
+    [armorDark, armorMid, armorLight, jointMat, neonMat, coreWhite, flameMat].forEach((material) =>
+      material.dispose()
+    );
+  };
+
   return {
     root,
     bodyPivot,
@@ -278,5 +293,6 @@ export function buildCyberRobotAvatar(colorHex: string): CyberRobotRig {
     weaponMeshes,
     setWeapon,
     animate,
+    dispose,
   };
 }

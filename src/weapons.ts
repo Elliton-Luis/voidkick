@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SynthAudio } from './audio';
 import { raycastOBBBlocks } from './physics';
 import { PlayerController } from './player';
+import { ShotEffects } from './shotEffects';
 import { GameMode, OBBBlock, PlayerHitResult, RemotePlayerTarget, WeaponId } from './types';
 import { buildWeaponMesh } from './weaponModels';
 
@@ -178,18 +179,6 @@ export interface FireOutcome {
   playerHits: PlayerHitResult[];
 }
 
-interface ActiveTracer {
-  mesh: THREE.Mesh;
-  life: number;
-  maxLife: number;
-}
-
-interface ActiveSpark {
-  mesh: THREE.Mesh;
-  vel: THREE.Vector3;
-  life: number;
-}
-
 const CHARGE_EPS = 0.0005;
 
 /**
@@ -285,10 +274,7 @@ export class WeaponSystem {
   private bobTime = 0;
   private flashTimer = 0;
 
-  private worldScene: THREE.Scene;
-  private tracers: ActiveTracer[] = [];
-  private sparks: ActiveSpark[] = [];
-  private sparkGeo = new THREE.BoxGeometry(0.11, 0.11, 0.11);
+  private effects: ShotEffects;
 
   private _aimDir = new THREE.Vector3();
   private _rayOrigin = new THREE.Vector3();
@@ -296,7 +282,7 @@ export class WeaponSystem {
   private _muzzleWorld = new THREE.Vector3();
 
   constructor(worldScene: THREE.Scene, initialLoadout?: WeaponId[]) {
-    this.worldScene = worldScene;
+    this.effects = new ShotEffects(worldScene);
     if (initialLoadout && initialLoadout.length > 0) {
       this.loadout = initialLoadout.slice(0, 2);
       this.currentWeapon = this.loadout[0];
@@ -569,7 +555,7 @@ export class WeaponSystem {
       if (pHit) {
         endPoint = pHit.point;
         playerHits.push(pHit);
-        this.spawnSparks(pHit.point, this._pelletDir.clone().negate(), spec.color, 10);
+        this.effects.spawnSparks(pHit.point, this._pelletDir.clone().negate(), spec.color, 10);
       } else if (blockHit) {
         endPoint = blockHit.point;
         const sparkCount =
@@ -580,7 +566,7 @@ export class WeaponSystem {
               : this.currentWeapon === 'shotgun'
                 ? 3
                 : 4;
-        this.spawnSparks(blockHit.point, blockHit.normal, spec.color, sparkCount);
+        this.effects.spawnSparks(blockHit.point, blockHit.normal, spec.color, sparkCount);
       } else {
         endPoint = this._rayOrigin.clone().addScaledVector(this._pelletDir, maxDist);
       }
@@ -593,7 +579,7 @@ export class WeaponSystem {
             : this.currentWeapon === 'shotgun'
               ? 0.14
               : 0.095;
-      this.spawnTracer(this._muzzleWorld, endPoint, spec.color, tracerLife, this.currentWeapon);
+      this.effects.spawnTracer(this._muzzleWorld, endPoint, spec.color, tracerLife, this.currentWeapon);
 
       traces.push({
         start: [this._muzzleWorld.x, this._muzzleWorld.y, this._muzzleWorld.z],
@@ -615,61 +601,7 @@ export class WeaponSystem {
     const s = new THREE.Vector3(...startArr);
     const e = new THREE.Vector3(...endArr);
     const life = weapon === 'sniper' ? 0.36 : weapon === 'revolver' ? 0.22 : 0.12;
-    this.spawnTracer(s, e, spec.color, life, weapon);
-  }
-
-  private spawnTracer(
-    start: THREE.Vector3,
-    end: THREE.Vector3,
-    color: number,
-    duration: number,
-    weapon: WeaponId
-  ): void {
-    const dist = start.distanceTo(end);
-    if (dist < 0.2) return;
-
-    const thickness =
-      weapon === 'sniper'
-        ? 0.11
-        : weapon === 'revolver'
-          ? 0.06
-          : weapon === 'shotgun'
-            ? 0.028
-            : 0.034;
-    const geo = new THREE.BoxGeometry(thickness, thickness, dist);
-    const mat = new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.94,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.copy(start).lerp(end, 0.5);
-    mesh.lookAt(end);
-    this.worldScene.add(mesh);
-
-    this.tracers.push({ mesh, life: duration, maxLife: duration });
-  }
-
-  private spawnSparks(point: THREE.Vector3, normal: THREE.Vector3, color: number, count: number): void {
-    for (let i = 0; i < count; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color });
-      const mesh = new THREE.Mesh(this.sparkGeo, mat);
-      mesh.position.copy(point).addScaledVector(normal, 0.06);
-
-      const vel = normal
-        .clone()
-        .multiplyScalar(3.5 + Math.random() * 6)
-        .add(
-          new THREE.Vector3(
-            (Math.random() - 0.5) * 7,
-            (Math.random() - 0.5) * 7,
-            (Math.random() - 0.5) * 7
-          )
-        );
-
-      this.worldScene.add(mesh);
-      this.sparks.push({ mesh, vel, life: 0.24 + Math.random() * 0.16 });
-    }
+    this.effects.spawnTracer(s, e, spec.color, life, weapon);
   }
 
   public update(
@@ -747,51 +679,10 @@ export class WeaponSystem {
       -player.cameraRoll * (0.6 - this.adsBlend * 0.4)
     );
 
-    for (let i = this.tracers.length - 1; i >= 0; i--) {
-      const t = this.tracers[i];
-      t.life -= clampedDt;
-      if (t.life <= 0) {
-        this.worldScene.remove(t.mesh);
-        t.mesh.geometry.dispose();
-        (t.mesh.material as THREE.Material).dispose();
-        this.tracers.splice(i, 1);
-      } else {
-        const alpha = t.life / t.maxLife;
-        (t.mesh.material as THREE.MeshBasicMaterial).opacity = alpha;
-        t.mesh.scale.set(alpha, alpha, 1);
-      }
-    }
-
-    for (let i = this.sparks.length - 1; i >= 0; i--) {
-      const s = this.sparks[i];
-      s.life -= clampedDt;
-      if (s.life <= 0) {
-        this.worldScene.remove(s.mesh);
-        (s.mesh.material as THREE.Material).dispose();
-        this.sparks.splice(i, 1);
-      } else {
-        s.vel.y -= 9.0 * clampedDt;
-        s.mesh.position.addScaledVector(s.vel, clampedDt);
-        s.mesh.rotation.x += 10 * clampedDt;
-        s.mesh.rotation.y += 12 * clampedDt;
-        const sc = Math.max(0.01, s.life * 3.0);
-        s.mesh.scale.setScalar(sc);
-      }
-    }
+    this.effects.update(clampedDt);
   }
 
   public clearFX(): void {
-    for (const t of this.tracers) {
-      this.worldScene.remove(t.mesh);
-      t.mesh.geometry.dispose();
-      (t.mesh.material as THREE.Material).dispose();
-    }
-    this.tracers = [];
-
-    for (const s of this.sparks) {
-      this.worldScene.remove(s.mesh);
-      (s.mesh.material as THREE.Material).dispose();
-    }
-    this.sparks = [];
+    this.effects.clear();
   }
 }

@@ -1,5 +1,11 @@
-import Peer, { DataConnection } from 'peerjs';
+import type Peer from 'peerjs';
+import type { DataConnection } from 'peerjs';
 import * as THREE from 'three';
+import { loadPeerClass, PeerSession } from './peerSession';
+import { PlayerStateRecord } from './playerStateCodec';
+import { EXTRAPOLATION_LIMIT_SEC } from './playerStateSync';
+import { MpPacket, packShot, parseReliablePacket, unpackShotTraces } from './reliablePackets';
+import { RoomStateLink } from './roomStateLink';
 import { buildCyberRobotAvatar, CyberRobotRig } from './robotAvatar';
 import { RemotePlayerTarget, WeaponId } from './types';
 import { ShotTraceEvent } from './weapons';
@@ -24,39 +30,10 @@ export interface MpPlayerInfo {
   wins: number;
   isHost: boolean;
   slotIndex: number;
+  netId: number;
 }
 
 export type MpMatchPhase = 'idle' | 'lobby' | 'countdown' | 'racing' | 'winner';
-
-export interface MpStatePacket {
-  t: 'state';
-  id: string;
-  p: [number, number, number];
-  v: [number, number, number];
-  yaw: number;
-  pitch: number;
-  w: WeaponId;
-  sl: boolean;
-}
-
-type MpPacket =
-  | { t: 'join'; name: string }
-  | { t: 'roster'; players: MpPlayerInfo[]; levelIndex: number; phase: MpMatchPhase }
-  | { t: 'start_race'; levelIndex: number }
-  | MpStatePacket
-  | { t: 'shot'; id: string; traces: ShotTraceEvent[] }
-  | {
-      t: 'knock';
-      targetId: string;
-      attackerId: string;
-      attackerName: string;
-      imp: [number, number, number];
-      stun: number;
-      weapon: WeaponId;
-    }
-  | { t: 'void_ko'; victimName: string; attackerName: string; weapon: WeaponId }
-  | { t: 'claim_win'; id: string }
-  | { t: 'winner'; winnerId: string; winnerName: string; players: MpPlayerInfo[] };
 
 interface RemoteAvatar {
   id: string;
@@ -69,6 +46,7 @@ interface RemoteAvatar {
   targetYaw: number;
   targetPitch: number;
   isSliding: boolean;
+  stateAgeSec: number;
 }
 
 export interface MultiplayerCallbacks {
@@ -134,18 +112,24 @@ export class MultiplayerManager {
   public players: MpPlayerInfo[] = [];
   public selectedLevelIndex = 0;
 
-  private peer: Peer | null = null;
+  private session = new PeerSession();
+  private stateLink = this.createStateLink();
+  private nextNetId = 1;
   private hostConn: DataConnection | null = null;
   private clientConns = new Map<string, DataConnection>();
   private avatars = new Map<string, RemoteAvatar>();
 
   private scene: THREE.Scene;
   private callbacks: MultiplayerCallbacks;
-  private syncTimer = 0;
 
   constructor(scene: THREE.Scene, callbacks: MultiplayerCallbacks) {
     this.scene = scene;
     this.callbacks = callbacks;
+  }
+
+  /** Baixa o módulo de rede antes da hora; a falha aparece ao criar ou entrar. */
+  public preload(): void {
+    loadPeerClass().catch(() => {});
   }
 
   public disconnect(): void {
@@ -155,10 +139,10 @@ export class MultiplayerManager {
       this.hostConn.close();
       this.hostConn = null;
     }
-    if (this.peer) {
-      this.peer.destroy();
-      this.peer = null;
-    }
+    this.session.close();
+    this.stateLink.close();
+    this.stateLink = this.createStateLink();
+    this.nextNetId = 1;
     this.clearAvatars();
     this.isConnected = false;
     this.isHost = false;
@@ -177,10 +161,25 @@ export class MultiplayerManager {
 
     this.callbacks.onStatusChange('CRIANDO SALA...');
 
-    const peer = new Peer(fullPeerId);
-    this.peer = peer;
+    void this.openPeer(fullPeerId).then((peer) => {
+      if (peer) this.listenAsHost(peer);
+    });
+  }
 
+  private async openPeer(peerId?: string): Promise<Peer | null> {
+    return this.session.open(peerId).catch(() => {
+      this.callbacks.onStatusChange('FALHA AO CARREGAR A REDE. TENTE DE NOVO', true);
+      return null;
+    });
+  }
+
+  private listenAsHost(peer: Peer): void {
     peer.on('open', (id) => {
+      // Reconexão da sinalização: a sala já existe.
+      if (this.isConnected) {
+        this.callbacks.onStatusChange(`SALA ${this.roomCode} ATIVA`);
+        return;
+      }
       this.localId = id;
       this.isHost = true;
       this.isConnected = true;
@@ -193,6 +192,7 @@ export class MultiplayerManager {
           wins: 0,
           isHost: true,
           slotIndex: 0,
+          netId: 0,
         },
       ];
       this.callbacks.onStatusChange(`SALA ${this.roomCode} ATIVA`);
@@ -221,10 +221,18 @@ export class MultiplayerManager {
 
     this.callbacks.onStatusChange(`CONECTANDO À SALA ${cleanCode}...`);
 
-    const peer = new Peer();
-    this.peer = peer;
+    void this.openPeer().then((peer) => {
+      if (peer) this.listenAsClient(peer, cleanCode);
+    });
+  }
 
+  private listenAsClient(peer: Peer, cleanCode: string): void {
     peer.on('open', (id) => {
+      // Reconexão da sinalização: a conexão com o host continua.
+      if (this.hostConn) {
+        if (this.isConnected) this.callbacks.onStatusChange(`CONECTADO // SALA ${cleanCode}`);
+        return;
+      }
       this.localId = id;
       const conn = peer.connect(PEER_PREFIX + cleanCode, { reliable: true });
       this.hostConn = conn;
@@ -234,11 +242,13 @@ export class MultiplayerManager {
         this.isConnected = true;
         this.phase = 'lobby';
         this.callbacks.onStatusChange(`CONECTADO // SALA ${cleanCode}`);
+        this.stateLink.openToHost(conn);
         conn.send({ t: 'join', name: this.localName } satisfies MpPacket);
       });
 
       conn.on('data', (raw) => {
-        this.handleClientPacket(raw as MpPacket);
+        const pkt = parseReliablePacket(raw);
+        if (pkt) this.handleClientPacket(pkt);
       });
 
       conn.on('close', () => {
@@ -262,14 +272,17 @@ export class MultiplayerManager {
   private setupHostClientConnection(conn: DataConnection): void {
     conn.on('open', () => {
       this.clientConns.set(conn.peer, conn);
+      this.stateLink.openToClient(conn);
     });
 
     conn.on('data', (raw) => {
-      this.handleHostPacket(conn.peer, raw as MpPacket);
+      const pkt = parseReliablePacket(raw);
+      if (pkt) this.handleHostPacket(conn.peer, pkt);
     });
 
     conn.on('close', () => {
       this.clientConns.delete(conn.peer);
+      this.stateLink.removeClient(conn.peer, this.players.find((p) => p.id === conn.peer)?.netId);
       this.players = this.players.filter((p) => p.id !== conn.peer);
       this.players.forEach((p, i) => {
         p.slotIndex = i;
@@ -336,6 +349,7 @@ export class MultiplayerManager {
           wins: 0,
           isHost: false,
           slotIndex: idx,
+          netId: this.players.find((p) => p.id === senderId)?.netId ?? this.nextNetId++,
         };
         this.players = this.players.filter((p) => p.id !== senderId);
         this.players.push(info);
@@ -355,13 +369,9 @@ export class MultiplayerManager {
         }
         break;
       }
-      case 'state': {
-        this.applyRemoteState(pkt);
-        this.broadcastFromHost(pkt, senderId);
-        break;
-      }
       case 'shot': {
-        this.callbacks.onRemoteShot(pkt.id, pkt.traces);
+        if (pkt.id !== senderId) break;
+        this.callbacks.onRemoteShot(pkt.id, unpackShotTraces(pkt));
         this.broadcastFromHost(pkt, senderId);
         break;
       }
@@ -414,15 +424,9 @@ export class MultiplayerManager {
         );
         break;
       }
-      case 'state': {
-        if (pkt.id !== this.localId) {
-          this.applyRemoteState(pkt);
-        }
-        break;
-      }
       case 'shot': {
         if (pkt.id !== this.localId) {
-          this.callbacks.onRemoteShot(pkt.id, pkt.traces);
+          this.callbacks.onRemoteShot(pkt.id, unpackShotTraces(pkt));
         }
         break;
       }
@@ -475,7 +479,8 @@ export class MultiplayerManager {
 
   public broadcastShot(traces: ShotTraceEvent[]): void {
     if (!this.isConnected) return;
-    const pkt: MpPacket = { t: 'shot', id: this.localId, traces };
+    const pkt = packShot(this.localId, traces);
+    if (!pkt) return;
     if (this.isHost) {
       this.broadcastFromHost(pkt);
     } else if (this.hostConn?.open) {
@@ -534,52 +539,44 @@ export class MultiplayerManager {
   ): void {
     if (!this.isConnected) return;
 
-    // Broadcast local transform at ~30Hz
-    this.syncTimer += dt;
-    if (this.syncTimer >= 0.033) {
-      this.syncTimer = 0;
-      const pkt: MpStatePacket = {
-        t: 'state',
-        id: this.localId,
-        p: [
-          Number(localPos.x.toFixed(2)),
-          Number(localPos.y.toFixed(2)),
-          Number(localPos.z.toFixed(2)),
-        ],
-        v: [
-          Number(localVel.x.toFixed(2)),
-          Number(localVel.y.toFixed(2)),
-          Number(localVel.z.toFixed(2)),
-        ],
-        yaw: Number(localYaw.toFixed(3)),
-        pitch: Number(localPitch.toFixed(3)),
-        w: localWeapon,
-        sl: localSliding,
-      };
-      if (this.isHost) {
-        this.broadcastFromHost(pkt);
-      } else if (this.hostConn?.open) {
-        this.hostConn.send(pkt);
-      }
-    }
+    this.stateLink.sendLocal(
+      {
+        position: [localPos.x, localPos.y, localPos.z],
+        velocity: [localVel.x, localVel.y, localVel.z],
+        yaw: localYaw,
+        pitch: localPitch,
+        weapon: localWeapon,
+        isSliding: localSliding,
+      },
+      performance.now()
+    );
 
     // Smoothly interpolate & animate 3D cyber-robot avatars
     const alpha = 1 - Math.exp(-18 * dt);
     this.avatars.forEach((av) => {
       // Dead-reckoning step + smooth lerp
-      av.targetPos.addScaledVector(av.vel, dt * 0.45);
+      av.stateAgeSec += dt;
+      if (av.stateAgeSec <= EXTRAPOLATION_LIMIT_SEC) {
+        av.targetPos.addScaledVector(av.vel, dt * 0.45);
+      }
       av.root.position.lerp(av.targetPos, alpha);
       av.root.rotation.y = av.targetYaw;
       av.rig.animate(dt, av.vel, av.isSliding, av.targetPitch);
     });
   }
 
+  private remoteTargets: RemotePlayerTarget[] = [];
+
+  /** Devolve sempre a mesma lista: o laço do jogo chama isto a cada quadro. */
   public getRemoteTargets(): RemotePlayerTarget[] {
-    const list: RemotePlayerTarget[] = [];
+    let count = 0;
     this.avatars.forEach((av) => {
-      list.push({ id: av.id, pos: av.root.position });
+      const target = (this.remoteTargets[count++] ??= { id: av.id, pos: av.root.position });
+      target.id = av.id;
+      target.pos = av.root.position;
     });
-    return list;
+    this.remoteTargets.length = count;
+    return this.remoteTargets;
   }
 
   private syncAvatarsWithRoster(): void {
@@ -616,6 +613,7 @@ export class MultiplayerManager {
       targetYaw: 0,
       targetPitch: 0,
       isSliding: false,
+      stateAgeSec: 0,
     });
   }
 
@@ -623,30 +621,39 @@ export class MultiplayerManager {
     const av = this.avatars.get(id);
     if (!av) return;
     this.scene.remove(av.root);
+    av.rig.dispose();
+    av.nameSprite.material.map?.dispose();
+    av.nameSprite.material.dispose();
     this.avatars.delete(id);
   }
 
   private clearAvatars(): void {
-    this.avatars.forEach((av) => {
-      this.scene.remove(av.root);
-    });
-    this.avatars.clear();
+    this.avatars.forEach((_, id) => this.removeAvatar(id));
   }
 
-  private applyRemoteState(pkt: MpStatePacket): void {
-    let av = this.avatars.get(pkt.id);
+  private createStateLink(): RoomStateLink {
+    return new RoomStateLink({
+      getPlayers: () => this.players,
+      getLocalId: () => this.localId,
+      onRemoteState: (playerId, record) => this.applyRemoteState(playerId, record),
+    });
+  }
+
+  private applyRemoteState(playerId: string, state: PlayerStateRecord): void {
+    let av = this.avatars.get(playerId);
     if (!av) {
-      const info = this.players.find((p) => p.id === pkt.id);
+      const info = this.players.find((p) => p.id === playerId);
       if (!info) return;
       this.createAvatar(info);
-      av = this.avatars.get(pkt.id)!;
-      av.root.position.set(...pkt.p);
+      av = this.avatars.get(playerId)!;
+      av.root.position.set(...state.position);
     }
-    av.targetPos.set(...pkt.p);
-    av.vel.set(...pkt.v);
-    av.targetYaw = pkt.yaw;
-    av.targetPitch = pkt.pitch;
-    av.isSliding = pkt.sl;
-    av.rig.setWeapon(pkt.w);
+    av.stateAgeSec = 0;
+    av.targetPos.set(...state.position);
+    av.vel.set(...state.velocity);
+    av.targetYaw = state.yaw;
+    av.targetPitch = state.pitch;
+    av.isSliding = state.isSliding;
+    av.rig.setWeapon(state.weapon);
   }
 }

@@ -23,8 +23,8 @@ Propel yourself across floating monoliths and moving platforms over the void usi
 | `SPACE` | Jump / Universal Wall-Jump |
 | `SHIFT` / `C` | Slide |
 | `LMB` | Fire / Recoil Boost / Push rivals |
-| `RMB` / `Q` / `1-2` / `Scroll` | Switch Weapon |
-| `E` / `Z` / `MMB` | Sniper scope |
+| `RMB` | Aim (sniper scope) |
+| `1-2` / `Scroll` | Switch Weapon |
 | `R` | Restart (solo) / Respawn (multiplayer) |
 | `T` | Toggle Light / Dark Theme |
 
@@ -33,8 +33,23 @@ Propel yourself across floating monoliths and moving platforms over the void usi
 2. Others enter the code and click **ENTRAR**.
 3. The host picks the map and starts the race.
 
+Every player in a room must run the same version of the game.
+
+## Performance
+- **Rendering:** parts that share a material are merged, so a frame takes about 36 draw calls instead of 98. Level geometry is released on every map change.
+- **Effects:** tracers are pooled and sparks are drawn as one instanced mesh.
+- **Network:** positions use a second WebRTC channel with no retransmission (27 bytes per player), and the host sends one batch per tick. Shots, knockback and wins stay on the reliable channel.
+- **Loading:** PeerJS downloads only when the multiplayer screen opens.
+
+Measurements and root causes: [docs/levantamento-otimizacao.md](docs/levantamento-otimizacao.md) (Portuguese).
+
 ## Run Locally
 ```bash
 npm install
 npm run dev
+```
+
+## Tests
+```bash
+npm test
 ```

@@ -2,8 +2,10 @@ export class SynthAudio {
   private ctx: AudioContext | null = null;
   private windGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private scheduledWindTarget: number | null = null;
 
   public unlock(): void {
+    this.scheduledWindTarget = null;
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -53,6 +55,8 @@ export class SynthAudio {
     if (!this.ctx || !this.windGain) return;
     const normalized = Math.max(0, Math.min(1, (speedMetersPerSec - 13) / 32));
     const target = normalized * normalized * 0.12;
+    if (target === this.scheduledWindTarget) return;
+    this.scheduledWindTarget = target;
     this.windGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.06);
   }
 
