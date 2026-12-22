@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VOIDKICK</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <!-- Minimalist Tech HUD -->
+    <div id="hud">
+      <canvas id="speed-lines"></canvas>
+      <div id="screen-flash"></div>
+
+      <!-- Top Telemetry -->
+      <div id="top-bar">
+        <div class="tele-pill" id="level-badge">
+          <span class="tele-dot"></span>
+          <span id="level-name">01</span>
+        </div>
+
+        <div class="tele-timer">
+          <div id="timer-display">00.000</div>
+          <div id="pb-display">--.---</div>
+        </div>
+
+        <div class="tele-pill" id="speed-badge">
+          <span id="speed-value">0</span>
+          <span class="tele-unit">KM/H</span>
+        </div>
+      </div>
+
+      <!-- Precision Reticle -->
+      <div id="crosshair-wrap">
+        <div id="surface-indicator"></div>
+        <div id="reload-ring"></div>
+        <div id="crosshair">
+          <span class="ch-line top"></span>
+          <span class="ch-line right"></span>
+          <span class="ch-line bottom"></span>
+          <span class="ch-line left"></span>
+          <span class="ch-dot"></span>
+        </div>
+      </div>
+
+      <!-- Bottom-Right Minimal Weapon Telemetry -->
+      <div id="weapon-panel">
+        <div class="w-top-row">
+          <div id="weapon-tabs" class="weapon-tabs"></div>
+          <span id="contact-led" title="Surface status"></span>
+        </div>
+        <div class="ammo-row">
+          <div id="ammo-pips"></div>
+          <div id="ammo-text">1</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Minimalist Tech Menu -->
+    <div id="menu-overlay" class="visible">
+      <div class="menu-box">
+        <div class="menu-header-row">
+          <div class="brand">
+            <span class="brand-mark"></span>
+            <h1 id="brand-title">VOID<span>//</span>KICK</h1>
+          </div>
+          <div class="header-controls">
+            <div class="mode-switch" id="mode-switch">
+              <button type="button" class="mode-btn" data-mode="contest">CONTEST</button>
+              <button type="button" class="mode-btn" data-mode="speed">SPEED</button>
+            </div>
+            <button id="btn-theme" class="icon-btn" type="button" title="Tema [T]">☀</button>
+          </div>
+        </div>
+
+        <!-- Loadout Modules -->
+        <div id="weapon-select" class="weapon-grid"></div>
+
+        <!-- Stage Matrix -->
+        <div id="level-select" class="level-grid"></div>
+
+        <!-- Footer Bar: Keycaps + Launch -->
+        <div class="menu-footer">
+          <div class="keycap-strip">
+            <span><kbd>WASD</kbd></span>
+            <span><kbd>SPACE</kbd>⤴</span>
+            <span><kbd>SHIFT</kbd>⤓</span>
+            <span><kbd>LMB</kbd>⌖</span>
+            <span><kbd>RMB</kbd>⇄</span>
+            <span><kbd>R</kbd>↻</span>
+            <span><kbd>T</kbd>◐</span>
+          </div>
+          <button id="btn-play" class="primary-btn" type="button">▶</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Minimalist Victory Readout -->
+    <div id="victory-overlay">
+      <div class="menu-box victory-box">
+        <div class="vic-stage" id="vic-title">01</div>
+        <div class="time-result">
+          <div id="vic-time">00.000</div>
+          <div id="vic-medal" class="medal gold">S</div>
+        </div>
+        <div id="vic-pb-note">--.---</div>
+
+        <div class="vic-buttons">
+          <button id="btn-retry" class="sec-btn" type="button"><kbd>R</kbd> ↻</button>
+          <button id="btn-next" class="primary-btn" type="button"><kbd>SPACE</kbd> →</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
