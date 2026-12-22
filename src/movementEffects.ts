@@ -9,6 +9,7 @@ const MAX_LANDING_PARTICLES = 18;
 const SLIDE_INTERVAL = 0.04;
 const SLIDE_COLOR = 0xffa53d;
 const EXPLOSION_PARTICLES = 40;
+const JET_PARTICLES = 10;
 const RING_COUNT = 4;
 const RING_DURATION = 0.5;
 const RING_MAX_SCALE = 3.2;
@@ -104,6 +105,13 @@ export class MovementEffects {
       this.velocity.y += randomBetween(0.8, 2);
       this.velocity.z += randomBetween(-1, 1);
       this.particles.emit(point, this.velocity, SLIDE_COLOR, randomBetween(0.22, 0.36));
+    }
+  }
+
+  public jet(point: THREE.Vector3, color: number): void {
+    for (let i = 0; i < JET_PARTICLES; i++) {
+      this.velocity.set(randomBetween(-1.5, 1.5), -randomBetween(2, 4.5), randomBetween(-1.5, 1.5));
+      this.particles.emit(point, this.velocity, color, randomBetween(0.22, 0.34));
     }
   }
 

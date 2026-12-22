@@ -36,19 +36,19 @@ function expectHorizontal(player: PlayerController, [x, z]: number[]): void {
   expect(player.vel.z).toBeCloseTo(z, 8);
 }
 
-describe('tasks 08 e 16: controle no ar', () => {
-  it('T-16 comp. 2: a aceleracao no ar e 45', () => {
+describe('tasks 08, 16 e 19: controle no ar', () => {
+  it('task 19 comp. 8: a aceleracao no ar e 70', () => {
     const player = flying(0, 0);
 
     player.update(0.01, [], callbacks);
 
-    expect(player.vel.z).toBeCloseTo(-0.45, 8);
+    expect(player.vel.z).toBeCloseTo(-0.7, 8);
   });
 
-  it.each(['contest', 'speed', 'multiplayer'] as const)('comp. 2 e 6: (T-16 comp. 1): no modo %s gira 90 graus por segundo', (mode) => {
-    const player = fly(flying(40, 70, 'forward', mode), 0.5);
+  it.each(['contest', 'speed', 'multiplayer'] as const)('comp. 2 e 6: (task 19 comp. 7): no modo %s gira 150 graus por segundo', (mode) => {
+    const player = fly(flying(40, 70, 'forward', mode), 0.4);
 
-    expect(angleOf(player)).toBeCloseTo(25, 1);
+    expect(angleOf(player)).toBeCloseTo(10, 1);
   });
 
   it.each([
@@ -63,7 +63,7 @@ describe('tasks 08 e 16: controle no ar', () => {
   it('comp. 2: gira tambem para uma tecla lateral', () => {
     const player = fly(flying(40, 20, 'right'), 0.2);
 
-    expect(angleOf(player)).toBeCloseTo(38, 1);
+    expect(angleOf(player)).toBeCloseTo(50, 1);
   });
 
   it('comp. 2 e Nunca: o giro mantem a velocidade horizontal e nao muda a queda', () => {
@@ -77,23 +77,24 @@ describe('tasks 08 e 16: controle no ar', () => {
   it('comp. 2: com 10,4 m/s nao ha giro, so a aceleracao', () => {
     const player = fly(flying(10.4, 60), 1 / 60);
 
-    expectHorizontal(player, expected(10.4, 60, 0, 45 / 60));
+    expectHorizontal(player, expected(10.4, 60, 0, 70 / 60));
   });
 
   it('comp. 2 e 4: com 10,6 m/s gira antes de acelerar', () => {
     const player = fly(flying(10.6, 60), 1 / 60);
 
-    expectHorizontal(player, expected(10.6, 60, 90 / 60, 45 / 60));
+    expectHorizontal(player, expected(10.6, 60, 150 / 60, 70 / 60));
   });
 
   it.each([
-    [149, 90 / 60],
-    [151, 0],
+    [151, 150 / 60],
+    [164, 150 / 60],
+    [166, 0],
     [180, 0],
-  ])('comp. 3 (T-16 comp. 3): a %i graus o giro do quadro e de %f grau', (angle, turn) => {
+  ])('comp. 3 (task 19 comp. 9): a %i graus o giro do quadro e de %f grau', (angle, turn) => {
     const player = fly(flying(20, angle), 1 / 60);
 
-    expectHorizontal(player, expected(20, angle, turn, 45 / 60));
+    expectHorizontal(player, expected(20, angle, turn, 70 / 60));
   });
 
   it('comp. 5: na trava balistica nao ha giro e a aceleracao e 27 x 0,06', () => {
@@ -111,17 +112,17 @@ describe('tasks 08 e 16: controle no ar', () => {
     expectHorizontal(player, expected(20, 60, 0, 0));
   });
 
-  it.each([30, 60, 144])('comp. 7 (T-16 comp. 4): a %i fps gira 45 graus em 0,5 s', (fps) => {
-    const player = fly(flying(40, 70), 0.5, fps);
+  it.each([30, 60, 144])('comp. 7 (T-16 comp. 4): a %i fps gira 60 graus em 0,4 s', (fps) => {
+    const player = fly(flying(40, 70), 0.4, fps);
 
-    expect(Math.abs(angleOf(player) - 25)).toBeLessThanOrEqual(1);
+    expect(Math.abs(angleOf(player) - 10)).toBeLessThanOrEqual(1);
   });
 
   // A 4000 m/s, no speed, a aceleracao no ar quase nao muda o angulo: a medida e so do giro.
-  it.each([30, 60, 144])('T-16 comp. 4: a %i fps gira 90 graus em 1 s, partindo de 120', (fps) => {
-    const player = fly(flying(4000, 120, 'forward', 'speed'), 1, fps);
+  it.each([30, 60, 144])('task 19 comp. 10: a %i fps gira 150 graus em 1 s, partindo de 160', (fps) => {
+    const player = fly(flying(4000, 160, 'forward', 'speed'), 1, fps);
 
-    expect(Math.abs(angleOf(player) - 30)).toBeLessThanOrEqual(1);
+    expect(Math.abs(angleOf(player) - 10)).toBeLessThanOrEqual(1);
   });
 
   it.each([
@@ -140,6 +141,15 @@ describe('tasks 08 e 16: controle no ar', () => {
 
     expect(fastest).toBeGreaterThan(10.4);
     expect(fastest).toBeLessThanOrEqual(10.5 + 1e-9);
+  });
+});
+
+describe('task 19 comp. 4: velocidade controlada', () => {
+  // Acima de 26 m/s o contest soma (v - 26) x 0,032 ao arrasto de 0,05.
+  it('no contest, a 40 m/s o arrasto e maior', () => {
+    const player = fly(flying(40, 0, null), 1 / 60);
+
+    expect(speedOf(player)).toBeCloseTo(40 / (1 + (0.05 + 14 * 0.032) / 60), 8);
   });
 });
 

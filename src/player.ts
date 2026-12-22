@@ -15,23 +15,31 @@ const GROUND_ACCEL = 82.0;
 const GROUND_FRICTION = 9.2;
 const SLIDE_FRICTION = 0.3;
 const AIR_WISH_SPEED = 10.5;
-const AIR_ACCEL = 45.0;
+const AIR_ACCEL = 70.0;
 const WALL_AIR_ACCEL = 27.0;
 // A trava balística fica com a aceleração antiga: o tiro de sniper continua "acerta ou morre".
 const BALLISTIC_AIR_ACCEL = 27.0 * 0.06;
-const AIR_TURN_RATE = THREE.MathUtils.degToRad(90);
-const AIR_TURN_MAX_ANGLE = THREE.MathUtils.degToRad(150);
+const AIR_TURN_RATE = THREE.MathUtils.degToRad(150);
+const AIR_TURN_MAX_ANGLE = THREE.MathUtils.degToRad(165);
 const AIR_DRAG = 0.05;
 
 const JUMP_VELOCITY = 9.3;
 const WALL_JUMP_PUSH = 11.2;
 const WALL_JUMP_UP = 9.5;
+/** Por quanto tempo um pulo apertado antes do contato continua valendo. */
+export const JUMP_BUFFER_SEC = 0.16;
+
+const JET_PUSH = 6;
+const JET_MAX_STEER_SPEED = 12;
+const JET_FALL_KEPT = 0.5;
+const JET_LIFT_STEERING = 2;
+const JET_LIFT_ONLY = 5;
 
 export const PLAYER_RADIUS = 0.42;
-const CONTACT_MARGIN = 0.09;
+export const CONTACT_MARGIN = 0.09;
 export const PLAYER_FOOT_OFFSET = 0.48;
-const STAND_OFFSETS = [-PLAYER_FOOT_OFFSET, 0.0, PLAYER_FOOT_OFFSET];
-const SLIDE_OFFSETS = [-PLAYER_FOOT_OFFSET, -0.24, 0.0];
+export const STAND_OFFSETS = [-PLAYER_FOOT_OFFSET, 0.0, PLAYER_FOOT_OFFSET];
+export const SLIDE_OFFSETS = [-PLAYER_FOOT_OFFSET, -0.24, 0.0];
 
 export class PlayerController {
   public pos = new THREE.Vector3();
@@ -125,7 +133,7 @@ export class PlayerController {
   }
 
   public queueJump(): void {
-    this.jumpBufferTimer = 0.16;
+    this.jumpBufferTimer = JUMP_BUFFER_SEC;
     this.hasMovedOrShot = true;
   }
 
@@ -206,6 +214,49 @@ export class PlayerController {
     }
   }
 
+  /** Impulso curto do jato: corrige o voo sem acelerar quem já está rápido. */
+  public applyJet(): void {
+    let lift = JET_LIFT_ONLY;
+    if (this.readWishDirection()) {
+      lift = JET_LIFT_STEERING;
+      const limit = Math.max(Math.hypot(this.vel.x, this.vel.z), JET_MAX_STEER_SPEED);
+      this.vel.addScaledVector(this._wishDir, JET_PUSH);
+      const speed = Math.hypot(this.vel.x, this.vel.z);
+      if (speed > limit) {
+        this.vel.x *= limit / speed;
+        this.vel.z *= limit / speed;
+      }
+    }
+    const maxRise = Math.max(this.vel.y, JUMP_VELOCITY);
+    const keptRise = this.vel.y < 0 ? this.vel.y * JET_FALL_KEPT : this.vel.y;
+    this.vel.y = Math.min(keptRise + lift, maxRise);
+  }
+
+  private get forwardInput(): number {
+    if (this.freezeControls) return 0;
+    return (this.keys.forward ? 1 : 0) - (this.keys.backward ? 1 : 0);
+  }
+
+  private get rightInput(): number {
+    if (this.freezeControls) return 0;
+    return (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0);
+  }
+
+  /** Atualiza `_forward`, `_right` e `_wishDir`; devolve `true` quando há direção pedida. */
+  private readWishDirection(): boolean {
+    this._forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    this._right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    this._wishDir.set(0, 0, 0);
+    const moveF = this.forwardInput;
+    const moveR = this.rightInput;
+    if (moveF === 0 && moveR === 0) return false;
+    this._wishDir
+      .addScaledVector(this._forward, moveF)
+      .addScaledVector(this._right, moveR)
+      .normalize();
+    return true;
+  }
+
   public canJumpNow(): boolean {
     return this.isTouchingSurface || this.coyoteTimer > 0;
   }
@@ -253,20 +304,8 @@ export class PlayerController {
       1 - Math.exp(-18 * clampedDt)
     );
 
-    this._forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-    this._right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
-
-    const moveF = this.freezeControls ? 0 : (this.keys.forward ? 1 : 0) - (this.keys.backward ? 1 : 0);
-    const moveR = this.freezeControls ? 0 : (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0);
-
-    this._wishDir.set(0, 0, 0);
-    if (moveF !== 0 || moveR !== 0) {
-      this.hasMovedOrShot = true;
-      this._wishDir
-        .addScaledVector(this._forward, moveF)
-        .addScaledVector(this._right, moveR)
-        .normalize();
-    }
+    const moveR = this.rightInput;
+    if (this.readWishDirection()) this.hasMovedOrShot = true;
 
     if (this.isTouchingSurface && this.isFloorLike) {
       this.applyFloorMovement(clampedDt);

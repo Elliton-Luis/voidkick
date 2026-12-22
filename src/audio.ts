@@ -418,6 +418,30 @@ export class SynthAudio {
     src.stop(now + 0.16);
   }
 
+  /** Sopro curto do jato. */
+  public playJet(): void {
+    this.unlock();
+    if (!this.ctx || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(1400, now);
+    filter.frequency.exponentialRampToValueAtTime(500, now + 0.16);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain!);
+    src.start(now);
+    src.stop(now + 0.18);
+  }
+
   public playVictory(): void {
     this.unlock();
     if (!this.ctx) return;

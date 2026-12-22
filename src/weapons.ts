@@ -14,7 +14,6 @@ export interface WeaponSpec {
   ammoLabel: string;
   powerLabel: string;
   maxAmmo: number;
-  chargeCost: number;
   cooldown: number;
   recoilImpulse: number;
   fallSaveFactor: number;
@@ -47,7 +46,6 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     ammoLabel: '1 TIRO',
     powerLabel: 'CAOS TOTAL',
     maxAmmo: 1,
-    chargeCost: 1.0,
     cooldown: 1.5,
     recoilImpulse: 43.5,
     fallSaveFactor: 0.96,
@@ -73,7 +71,6 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     ammoLabel: '1 TIRO',
     powerLabel: 'FORÇA MÁXIMA',
     maxAmmo: 1,
-    chargeCost: 1.0,
     cooldown: 0.9,
     recoilImpulse: 19.8,
     fallSaveFactor: 0.86,
@@ -98,7 +95,6 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     ammoLabel: '2 TIROS',
     powerLabel: 'FORÇA ALTA',
     maxAmmo: 2,
-    chargeCost: 0.5,
     cooldown: 0.6,
     recoilImpulse: 11.2,
     fallSaveFactor: 0.72,
@@ -123,7 +119,6 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     ammoLabel: '10 TIROS',
     powerLabel: 'IMPULSO MÉDIO',
     maxAmmo: 10,
-    chargeCost: 0.1,
     cooldown: 0.35,
     recoilImpulse: 4.8,
     fallSaveFactor: 0.48,
@@ -148,7 +143,6 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     ammoLabel: '16 TIROS',
     powerLabel: 'CONTROLE AÉREO',
     maxAmmo: 16,
-    chargeCost: 1 / 16,
     cooldown: 0.1,
     recoilImpulse: 1.15,
     fallSaveFactor: 0.08,
@@ -179,8 +173,6 @@ export interface FireOutcome {
   traces: ShotTraceEvent[];
   playerHits: PlayerHitResult[];
 }
-
-const CHARGE_EPS = 0.0005;
 
 /**
  * Ray vs vertical player cylinder/sphere-capsule hit test (generous 0.72m radius for fast mid-air PvP).
@@ -243,8 +235,6 @@ export class WeaponSystem {
   public get isScoped(): boolean {
     return this.isAiming && this.currentWeapon === 'sniper';
   }
-
-  public charge = 1.0;
 
   public independentAmmo: Record<WeaponId, number> = {
     sniper: WEAPON_SPECS.sniper.maxAmmo,
@@ -331,17 +321,8 @@ export class WeaponSystem {
     this.reset();
   }
 
-  private usesSharedCharge(): boolean {
-    // Multiplayer & Contest both enforce "1 battery per ground touch" so Sniper truly sacrifices everything!
-    return this.mode === 'contest' || this.mode === 'multiplayer';
-  }
-
   public getAvailableShots(weaponId: WeaponId): number {
-    if (!this.usesSharedCharge()) {
-      return this.independentAmmo[weaponId];
-    }
-    const spec = WEAPON_SPECS[weaponId];
-    return Math.floor((this.charge + CHARGE_EPS) / spec.chargeCost);
+    return this.independentAmmo[weaponId];
   }
 
   public setLoadout(weapons: WeaponId[]): void {
@@ -402,7 +383,6 @@ export class WeaponSystem {
   }
 
   public reset(): void {
-    this.charge = 1.0;
     for (const id of WEAPON_ORDER) {
       this.independentAmmo[id] = WEAPON_SPECS[id].maxAmmo;
     }
@@ -438,27 +418,20 @@ export class WeaponSystem {
     return true;
   }
 
-  public tryTouchReload(audio: SynthAudio): boolean {
-    if (this.reloadLockoutTimer > 0) return false;
+  /** Logo após um tiro, o contato ainda não recarrega. */
+  public get isReloadLocked(): boolean {
+    return this.reloadLockoutTimer > 0;
+  }
 
-    if (!this.usesSharedCharge()) {
-      let needsReload = false;
-      for (const id of this.usableWeapons) {
-        if (this.independentAmmo[id] < WEAPON_SPECS[id].maxAmmo) {
-          needsReload = true;
-        }
-      }
-      if (!needsReload) return false;
-      for (const id of WEAPON_ORDER) {
-        this.independentAmmo[id] = WEAPON_SPECS[id].maxAmmo;
-      }
-      this.charge = 1.0;
-    } else {
-      if (this.charge >= 1.0 - CHARGE_EPS) return false;
-      this.charge = 1.0;
-      for (const id of WEAPON_ORDER) {
-        this.independentAmmo[id] = WEAPON_SPECS[id].maxAmmo;
-      }
+  public tryTouchReload(audio: SynthAudio): boolean {
+    if (this.isReloadLocked) return false;
+
+    const needsReload = this.usableWeapons.some(
+      (id) => this.independentAmmo[id] < WEAPON_SPECS[id].maxAmmo
+    );
+    if (!needsReload) return false;
+    for (const id of WEAPON_ORDER) {
+      this.independentAmmo[id] = WEAPON_SPECS[id].maxAmmo;
     }
 
     this.reloadSpin = Math.PI * 2;
@@ -494,19 +467,16 @@ export class WeaponSystem {
 
     // Sniper ALWAYS drains 100% of ALL weapons across EVERY mode ("desiste de tudo, risco final"!)
     if (spec.drainsAllOnFire) {
-      this.charge = 0;
       for (const id of WEAPON_ORDER) {
         this.independentAmmo[id] = 0;
       }
       this.isAiming = false;
       this.adsBlend = 0;
-    } else if (!this.usesSharedCharge()) {
+    } else {
       this.independentAmmo[this.currentWeapon] = Math.max(
         0,
         this.independentAmmo[this.currentWeapon] - 1
       );
-    } else {
-      this.charge = Math.max(0, this.charge - spec.chargeCost);
     }
 
     this.cooldowns.startCooldown(this.currentWeapon, spec.cooldown);

@@ -44,7 +44,7 @@ export const LEVELS: LevelDef[] = [
     index: 1,
     code: '02',
     name: 'ÂNGULOS ORBITAIS',
-    description: 'Paredões móveis inclinados e curva fechada à esquerda: cada toque recarrega sua carga!',
+    description: 'Paredões móveis inclinados e curva fechada à esquerda: cada toque recarrega suas armas!',
     spawnPos: [0, 2.1, 3],
     spawnYawDeg: 0,
     goalPos: [-98, 41.4, -296],

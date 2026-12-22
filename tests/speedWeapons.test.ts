@@ -8,7 +8,7 @@ import { WeaponSystem } from '../src/weapons';
 const ALL: WeaponId[] = ['sniper', 'revolver', 'shotgun', 'pistol', 'smg'];
 const FULL = { sniper: 1, revolver: 1, shotgun: 2, pistol: 10, smg: 16 };
 const EMPTY = { sniper: 0, revolver: 0, shotgun: 0, pistol: 0, smg: 0 };
-const SHARED_MODES: GameMode[] = ['contest', 'multiplayer'];
+const LOADOUT_MODES: GameMode[] = ['contest', 'multiplayer'];
 
 beforeEach(() => vi.stubGlobal('window', { innerWidth: 1366, innerHeight: 768 }));
 afterEach(() => vi.unstubAllGlobals());
@@ -90,16 +90,16 @@ describe('task 09: armas no modo Speed', () => {
     expect(weapons.usableWeapons).toEqual(ALL);
   });
 
-  it.each(SHARED_MODES)('comp. 2: %s usa so o loadout, com carga compartilhada e a mesma arma inicial', (mode) => {
+  it.each(LOADOUT_MODES)('comp. 2: %s usa so o loadout, com municao separada e a mesma arma inicial', (mode) => {
     const weapons = createWeapons(mode, ['shotgun', 'smg']);
 
     expect(weapons.usableWeapons).toEqual(['shotgun', 'smg']);
     expect(weapons.currentWeapon).toBe('shotgun');
     fireWeapon(weapons, 'shotgun');
-    expect(readShots(weapons)).toEqual({ sniper: 0, revolver: 0, shotgun: 1, pistol: 5, smg: 8 });
+    expect(readShots(weapons)).toEqual({ ...FULL, shotgun: 1 });
   });
 
-  it.each(SHARED_MODES)('comp. 2: %s aceita no maximo 2 armas, no construtor e em setLoadout', (mode) => {
+  it.each(LOADOUT_MODES)('comp. 2: %s aceita no maximo 2 armas, no construtor e em setLoadout', (mode) => {
     const weapons = createWeapons(mode, ['sniper', 'shotgun', 'smg']);
     expect(weapons.usableWeapons).toEqual(['sniper', 'shotgun']);
 
@@ -109,7 +109,7 @@ describe('task 09: armas no modo Speed', () => {
     expect(weapons.currentWeapon).toBe('pistol');
   });
 
-  it.each(SHARED_MODES)('comp. 2: %s recarrega so quando a carga foi gasta', (mode) => {
+  it.each(LOADOUT_MODES)('comp. 2: %s recarrega so quando a municao foi gasta', (mode) => {
     const weapons = createWeapons(mode);
     expect(weapons.tryTouchReload(audio)).toBe(false);
     fireWeapon(weapons, 'pistol');
@@ -119,7 +119,7 @@ describe('task 09: armas no modo Speed', () => {
     expect(readShots(weapons)).toEqual(FULL);
   });
 
-  it.each(SHARED_MODES)('comp. 2: %s volta para loadout[0] no reset, com outra arma inicial no speed', (mode) => {
+  it.each(LOADOUT_MODES)('comp. 2: %s volta para loadout[0] no reset, com outra arma inicial no speed', (mode) => {
     const weapons = createWeapons(mode, ['shotgun', 'pistol']);
     weapons.setSpeedStartWeapon('smg');
     weapons.switchLoadoutSlot(1);

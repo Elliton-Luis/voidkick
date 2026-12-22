@@ -7,7 +7,7 @@ Low-gravity 3D FPS recoil parkour built with **Three.js + TypeScript + Vite**.
 Propel yourself across floating monoliths and moving platforms over the void using weapon recoil. Touching **any block at any angle** reloads your arsenal and enables a new jump or wall-jump.
 
 ## Modes
-- **SOLO · CONTEST:** Shared flight energy across equipped weapons + controlled aerodynamics.
+- **SOLO · CONTEST:** 2 weapons, each with its own magazine + controlled aerodynamics.
 - **SOLO · SPEED:** All 5 weapons at once (click a card to pick the starting one), independent magazines and uncapped air momentum for pure speedrunning.
 - **SOLO · INFINITO (endless):** Freshly generated rooms, one after another, with 2 weapons of your choice and the Speed rules (independent magazines, +35% recoil, uncapped momentum; the sniper only pairs with the pistol). A countdown starts at 60s; each cleared room adds time (less as you go, capped at 90s). From room 4 on, the portal opens only after you complete the room objective: fly through the **core** crystal, or shoot the **target** robot from 45m or closer (any weapon, one hit). From room 8 on the target moves; from room 12 on a room can ask for both. Each objective adds 3s. Falling restarts the room while the clock runs. The record is the number of rooms cleared, saved after each one. Once started, the countdown never stops: `Q` or ESC opens the weapon menu, and `Q` or **CONTINUAR** resumes where you stopped. A weapon swapped in comes empty until you touch a block. No ghost, no medals.
 - **MULTIPLAYER RACE:** P2P rooms (WebRTC via PeerJS). No timer: first to the portal wins. Shoot rivals to knock them into the void; falling sends you back to the start.
@@ -25,7 +25,7 @@ Every weapon has its own cooldown, which also runs while it is holstered: sniper
 | Key | Action |
 | --- | --- |
 | `WASD` | Move / Air-strafe |
-| `SPACE` | Jump / Universal Wall-Jump |
+| `SPACE` | Jump / Universal Wall-Jump; in the air, jetpack burst (3 charges, refilled by touching a block; the sniper shot empties it) |
 | `SHIFT` / `C` | Slide |
 | `LMB` | Fire / Recoil Boost / Push rivals |
 | `RMB` | Aim (sniper scope) |

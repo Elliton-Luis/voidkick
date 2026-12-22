@@ -11,6 +11,7 @@ import {
   showEndlessRecordPanel,
 } from './endlessScreen';
 import { GhostRun } from './ghostRun';
+import { JetpackStage } from './jetpackStage';
 import { isTextFieldFocused, setupSoundControls, ShowToast } from './soundControls';
 import { LevelMeshBuilder } from './levelMeshes';
 import { mergeChildMeshesByMaterial } from './mergeMeshes';
@@ -110,6 +111,7 @@ class VoidkickGame {
   private voidDecorGroup = new THREE.Group();
   private goalPortalGroup = new THREE.Group();
   private movementEffects = new MovementEffects(this.scene);
+  private jet = new JetpackStage(this.audio, this.movementEffects);
   private routeMarkers = new RouteMarkers();
   private velocityBeforeUpdate = new THREE.Vector3();
   private positionBeforeUpdate = new THREE.Vector3();
@@ -1310,7 +1312,8 @@ class VoidkickGame {
         case 'Space':
           e.preventDefault();
           if (this.isPlaying && !this.isVictory && !this.player.freezeControls) {
-            this.player.queueJump();
+            const color = EFFECT_COLORS[this.theme].dust;
+            this.jet.pressJumpKey(this.player, this.obbBlocks, e.repeat, color);
           }
           break;
         case 'Digit1':
@@ -1362,6 +1365,7 @@ class VoidkickGame {
 
   private handleFireOutcome(outcome: FireOutcome): void {
     this.stats.countShot(this.weapons.currentWeapon);
+    if (WEAPON_SPECS[this.weapons.currentWeapon].drainsAllOnFire) this.jet.jetpack.drain();
     this.syncAimUI();
     this.updateWeaponHUD();
     if (this.objectives.handleShot(outcome.playerHits)) this.confirmHit();
@@ -1460,6 +1464,7 @@ class VoidkickGame {
     ];
     this.player.reset(sp, this.currentLevel.spawnYawDeg);
     this.weapons.reset();
+    this.jet.jetpack.reset();
     this.syncAimUI();
     this.lastAttacker = null;
     this.updateWeaponHUD();
@@ -1833,6 +1838,7 @@ class VoidkickGame {
           },
           onSurfaceTouch: (_isNewTouch, normal) => {
             if (!wasTouching) this.emitLandingDust(normal);
+            if (!this.weapons.isReloadLocked) this.jet.jetpack.refill();
             if (this.weapons.tryTouchReload(this.audio)) {
               this.triggerReloadVisual();
             }
@@ -1859,6 +1865,7 @@ class VoidkickGame {
 
       this.syncCamera(dt);
 
+      this.jet.jetpack.update(dt);
       this.weapons.update(
         dt,
         this.player,
@@ -1955,6 +1962,7 @@ class VoidkickGame {
     }
 
     this.syncCooldownHUD();
+    this.jet.syncHud();
     this.objectives.animate(dt, this.camera.position);
     this.movementEffects.update(dt);
     const isSoloRun = this.isPlaying && !this.isVictory && this.gameMode !== 'multiplayer';
