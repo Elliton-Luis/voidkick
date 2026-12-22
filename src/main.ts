@@ -5,6 +5,7 @@ import { MpPlayerInfo, MultiplayerManager } from './multiplayer';
 import { createOBBBlocks, updateOBBBlocksMotion } from './physics';
 import { PlayerController } from './player';
 import { BlockKind, GameMode, LevelDef, OBBBlock, ThemeMode, WeaponId } from './types';
+import { WeaponMenuPreviewer } from './weaponPreview';
 import { FireOutcome, WEAPON_ORDER, WEAPON_SPECS, WeaponSystem } from './weapons';
 
 const PB_STORAGE_PREFIX = 'void_recoil_pb_v3_';
@@ -13,77 +14,12 @@ const LOADOUT_STORAGE_KEY = 'void_recoil_loadout';
 const MODE_STORAGE_KEY = 'void_recoil_mode';
 const NICK_STORAGE_KEY = 'voidkick_nick';
 
-const WEAPON_UI_META: Record<WeaponId, { code: string; power: number; svg: string }> = {
-  sniper: {
-    code: 'SNP',
-    power: 5,
-    svg: `<svg viewBox="0 0 170 64" aria-hidden="true">
-      <!-- Floating holographic sniper scope -->
-      <rect x="44" y="5" width="44" height="8" rx="2" class="gun-body" />
-      <rect x="48" y="7" width="36" height="4" rx="1" fill="#d946ef" />
-      <rect x="54" y="13" width="5" height="5" class="gun-body" />
-      <rect x="74" y="13" width="5" height="5" class="gun-body" />
-      <!-- Long twin railgun barrel prongs -->
-      <rect x="76" y="18" width="90" height="4.5" rx="1" class="gun-body" />
-      <rect x="76" y="27" width="86" height="4" rx="1" class="gun-body" />
-      <!-- Electric violet core beam -->
-      <rect x="42" y="23" width="118" height="3.5" rx="1" fill="#d946ef" />
-      <!-- Receiver + stock + angled grip -->
-      <polygon class="gun-body" points="10,18 78,18 78,34 46,34 36,58 20,58 29,34 10,30" />
-    </svg>`,
-  },
-  revolver: {
-    code: 'REV',
-    power: 4,
-    svg: `<svg viewBox="0 0 160 64" aria-hidden="true">
-      <polygon class="gun-body" points="72,14 150,14 150,27 142,30 72,30" />
-      <polygon fill="#ff3355" points="141,8 148,8 148,14 141,14" />
-      <rect x="82" y="20" width="58" height="4.5" rx="1" fill="#ff3355" />
-      <polygon class="gun-body" points="34,16 74,16 74,36 52,36 44,58 24,58 34,33 28,24" />
-      <path d="M50,35 L66,35 L63,45 L48,45 Z" fill="none" stroke="currentColor" stroke-width="2.5" opacity="0.55" />
-      <polygon class="gun-body" points="28,11 37,16 32,21 24,15" />
-      <rect x="46" y="15" width="25" height="18" rx="3" fill="#ff3355" />
-      <rect x="50" y="18" width="7" height="4" rx="1" class="gun-body" />
-      <rect x="60" y="18" width="7" height="4" rx="1" class="gun-body" />
-      <rect x="50" y="25" width="7" height="4" rx="1" class="gun-body" />
-      <rect x="60" y="25" width="7" height="4" rx="1" class="gun-body" />
-    </svg>`,
-  },
-  shotgun: {
-    code: 'SHG',
-    power: 3,
-    svg: `<svg viewBox="0 0 160 64" aria-hidden="true">
-      <rect x="68" y="14" width="86" height="6.5" rx="1" class="gun-body" />
-      <rect x="68" y="22" width="82" height="5.5" rx="1" class="gun-body" />
-      <polygon class="gun-body" points="28,14 72,14 72,33 44,33 31,58 12,58 25,31" />
-      <polygon fill="#ff8c24" points="80,28 126,28 121,38 76,38" />
-      <rect x="40" y="20" width="24" height="5" rx="1" fill="#ff8c24" />
-    </svg>`,
-  },
-  pistol: {
-    code: 'PST',
-    power: 3,
-    svg: `<svg viewBox="0 0 160 64" aria-hidden="true">
-      <polygon class="gun-body" points="40,14 128,14 128,29 40,29" />
-      <rect x="44" y="9" width="7" height="5" fill="#39e58c" />
-      <rect x="118" y="10" width="6" height="4" fill="#39e58c" />
-      <rect x="54" y="20" width="62" height="4.5" rx="1" fill="#39e58c" />
-      <polygon class="gun-body" points="40,29 116,29 113,35 66,35 55,58 35,58 45,34" />
-      <path d="M64,34 L82,34 L79,44 L61,44 Z" fill="none" stroke="currentColor" stroke-width="2.5" opacity="0.55" />
-    </svg>`,
-  },
-  smg: {
-    code: 'SMG',
-    power: 2,
-    svg: `<svg viewBox="0 0 160 64" aria-hidden="true">
-      <polygon class="gun-body" points="28,15 128,15 128,32 28,32" />
-      <rect x="128" y="19" width="22" height="7" rx="1" class="gun-body" />
-      <rect x="36" y="10" width="78" height="4" rx="1" class="gun-body" />
-      <rect x="42" y="21" width="74" height="4.5" rx="1" fill="#26d9ff" />
-      <polygon class="gun-body" points="34,32 52,32 43,57 26,57" />
-      <polygon fill="#26d9ff" points="86,32 101,32 111,58 96,58" />
-    </svg>`,
-  },
+const WEAPON_UI_META: Record<WeaponId, { code: string; power: number }> = {
+  sniper: { code: 'SNP', power: 5 },
+  revolver: { code: 'REV', power: 4 },
+  shotgun: { code: 'SHG', power: 3 },
+  pistol: { code: 'PST', power: 3 },
+  smg: { code: 'SMG', power: 2 },
 };
 
 type ActiveMenuScreen = 'home' | 'solo' | 'mp';
@@ -97,6 +33,7 @@ class VoidkickGame {
   private audio = new SynthAudio();
   private player = new PlayerController();
   private weapons: WeaponSystem;
+  private weaponPreviewer = new WeaponMenuPreviewer();
   private mp: MultiplayerManager;
 
   private theme: ThemeMode = 'dark';
@@ -147,6 +84,7 @@ class VoidkickGame {
   private elCountdown = document.getElementById('countdown-banner')!;
   private elKillfeed = document.getElementById('killfeed')!;
   private elHitmarker = document.getElementById('hitmarker')!;
+  private elCrosshair = document.getElementById('crosshair')!;
   private elSniperScope = document.getElementById('sniper-scope')!;
   private elLevelName = document.getElementById('level-name')!;
   private elTimer = document.getElementById('timer-display')!;
@@ -482,8 +420,10 @@ class VoidkickGame {
   }
 
   private renderAllWeaponGrids(): void {
+    this.weaponPreviewer.clearTargets();
     this.renderWeaponCardsInto(this.elWeaponSelect);
     this.renderWeaponCardsInto(this.elMpWeaponSelect);
+    this.weaponPreviewer.renderFrame(0.016);
   }
 
   private renderWeaponCardsInto(container: HTMLElement): void {
@@ -498,30 +438,32 @@ class VoidkickGame {
 
       const card = document.createElement('div');
       card.className = 'weapon-card' + (isEquipped ? ' equipped' : '');
-      if (isEquipped) {
-        card.style.borderColor = spec.cssColor;
-        card.style.background = `${spec.cssColor}14`;
-      }
+      card.style.setProperty('--w-accent', spec.cssColor);
 
       let barsHtml = '';
       for (let b = 0; b < 5; b++) {
-        const activeStyle = b < meta.power ? `style="background:${spec.cssColor}"` : '';
-        barsHtml += `<span class="w-power-seg" ${activeStyle}></span>`;
+        const isLit = b < meta.power;
+        barsHtml += `<span class="w-power-seg${isLit ? ' lit' : ''}"></span>`;
       }
 
       const slotLabel = isEquipped ? `SLOT ${slotIdx + 1}` : 'OFF';
 
       card.innerHTML = `
         <div class="w-card-head">
-          <span class="w-card-name" style="color:${spec.cssColor}">${spec.name}</span>
-          <span class="w-slot-tag" style="${isEquipped ? `background:${spec.cssColor}` : ''}">${slotLabel}</span>
+          <span class="w-card-name">${spec.name}</span>
+          <span class="w-slot-tag">${slotLabel}</span>
         </div>
-        <div class="w-art">${meta.svg}</div>
+        <div class="w-art"><canvas class="w-preview-canvas"></canvas></div>
         <div class="w-card-meta">
           <div class="w-power-bars">${barsHtml}</div>
           <span class="w-ammo-count">×${spec.maxAmmo}</span>
         </div>
       `;
+
+      const previewCanvas = card.querySelector<HTMLCanvasElement>('.w-preview-canvas');
+      if (previewCanvas) {
+        this.weaponPreviewer.registerCanvas(id, previewCanvas, card);
+      }
 
       card.addEventListener('click', () => {
         this.toggleWeaponInLoadout(id);
@@ -788,8 +730,8 @@ class VoidkickGame {
       if (!locked && !this.isVictory) {
         this.isPlaying = false;
         this.weapons.isTriggerHeld = false;
-        this.weapons.isScoped = false;
-        this.elSniperScope.classList.remove('active');
+        this.weapons.setAiming(false);
+        this.syncAimUI();
         this.renderAllWeaponGrids();
         this.renderAllLevelGrids();
         if (this.gameMode === 'multiplayer') {
@@ -809,7 +751,11 @@ class VoidkickGame {
     window.addEventListener('mousemove', (e) => {
       if (!this.isPlaying || this.isVictory) return;
       if (document.pointerLockElement !== this.renderer.domElement) return;
-      const sens = this.weapons.isScoped ? 0.00085 : 0.0021;
+      const sens = this.weapons.isScoped
+        ? 0.00075
+        : this.weapons.isAiming
+          ? 0.00135
+          : 0.0021;
       this.player.addMouseLook(e.movementX, e.movementY, sens);
     });
 
@@ -841,24 +787,17 @@ class VoidkickGame {
           this.handleFireOutcome(outcome);
         }
       } else if (e.button === 2) {
-        // If solo Sniper (1 weapon equipped), RMB toggles Scope; otherwise RMB quick-swaps weapon!
-        if (this.weapons.loadout.length === 1 && this.weapons.currentWeapon === 'sniper') {
-          const scoped = this.weapons.toggleScope();
-          this.elSniperScope.classList.toggle('active', scoped);
-        } else if (this.weapons.switchLoadoutSlot()) {
-          this.elSniperScope.classList.remove('active');
-          this.updateWeaponHUD();
-        }
-      } else if (e.button === 1) {
-        e.preventDefault();
-        const scoped = this.weapons.toggleScope();
-        this.elSniperScope.classList.toggle('active', scoped);
+        this.weapons.setAiming(true);
+        this.syncAimUI();
       }
     });
 
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) {
         this.weapons.isTriggerHeld = false;
+      } else if (e.button === 2) {
+        this.weapons.setAiming(false);
+        this.syncAimUI();
       }
     });
 
@@ -868,7 +807,7 @@ class VoidkickGame {
       if (!this.isPlaying || this.isVictory) return;
       if (Math.abs(e.deltaY) > 0) {
         if (this.weapons.switchLoadoutSlot()) {
-          this.elSniperScope.classList.remove('active');
+          this.syncAimUI();
           this.updateWeaponHUD();
         }
       }
@@ -945,30 +884,16 @@ class VoidkickGame {
           break;
         case 'Digit1':
           if (this.weapons.switchLoadoutSlot(0)) {
-            this.elSniperScope.classList.remove('active');
+            this.syncAimUI();
             this.updateWeaponHUD();
           }
           break;
         case 'Digit2':
           if (this.weapons.switchLoadoutSlot(1)) {
-            this.elSniperScope.classList.remove('active');
+            this.syncAimUI();
             this.updateWeaponHUD();
           }
           break;
-        case 'KeyQ':
-          if (this.weapons.switchLoadoutSlot()) {
-            this.elSniperScope.classList.remove('active');
-            this.updateWeaponHUD();
-          }
-          break;
-        case 'KeyE':
-        case 'KeyZ': {
-          if (this.isPlaying && !this.isVictory) {
-            const scoped = this.weapons.toggleScope();
-            this.elSniperScope.classList.toggle('active', scoped);
-          }
-          break;
-        }
       }
     });
 
@@ -999,8 +924,15 @@ class VoidkickGame {
     });
   }
 
-  private handleFireOutcome(outcome: FireOutcome): void {
+  private syncAimUI(): void {
+    const spec = WEAPON_SPECS[this.weapons.currentWeapon];
     this.elSniperScope.classList.toggle('active', this.weapons.isScoped);
+    this.elCrosshair.classList.toggle('aiming', this.weapons.isAiming && !this.weapons.isScoped);
+    this.elCrosshair.style.setProperty('--aim-accent', spec.cssColor);
+  }
+
+  private handleFireOutcome(outcome: FireOutcome): void {
+    this.syncAimUI();
     this.updateWeaponHUD();
 
     if (this.gameMode === 'multiplayer' && this.mp.isConnected) {
@@ -1220,7 +1152,7 @@ class VoidkickGame {
     ];
     this.player.reset(sp, this.currentLevel.spawnYawDeg);
     this.weapons.reset();
-    this.elSniperScope.classList.remove('active');
+    this.syncAimUI();
     this.lastAttacker = null;
     this.updateWeaponHUD();
   }
@@ -1279,8 +1211,8 @@ class VoidkickGame {
     this.isVictory = true;
     this.isPlaying = false;
     this.weapons.isTriggerHeld = false;
-    this.weapons.isScoped = false;
-    this.elSniperScope.classList.remove('active');
+    this.weapons.setAiming(false);
+    this.syncAimUI();
     this.audio.playVictory();
     this.audio.updateWind(0);
     document.exitPointerLock?.();
@@ -1329,8 +1261,8 @@ class VoidkickGame {
     this.isVictory = true;
     this.isPlaying = false;
     this.weapons.isTriggerHeld = false;
-    this.weapons.isScoped = false;
-    this.elSniperScope.classList.remove('active');
+    this.weapons.setAiming(false);
+    this.syncAimUI();
     this.elCountdown.classList.add('hidden');
     this.audio.playVictory();
     this.audio.updateWind(0);
@@ -1375,10 +1307,12 @@ class VoidkickGame {
     this.camera.rotation.z = this.player.cameraRoll;
 
     const speed = this.player.vel.length();
+    const hipFov = THREE.MathUtils.clamp(80 + Math.max(0, speed - 10) * 0.82, 80, 114);
+    const adsFov = WEAPON_SPECS[this.weapons.currentWeapon].adsFov;
     const targetFov = this.weapons.isScoped
-      ? 32
-      : THREE.MathUtils.clamp(80 + Math.max(0, speed - 10) * 0.82, 80, 114);
-    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-12 * dt));
+      ? adsFov
+      : THREE.MathUtils.lerp(hipFov, adsFov, this.weapons.adsBlend);
+    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-14 * dt));
     this.camera.updateProjectionMatrix();
   }
 
@@ -1572,6 +1506,10 @@ class VoidkickGame {
       updateOBBBlocksMotion(this.obbBlocks, previewTime);
       this.syncBlockMeshes();
       this.audio.updateWind(0);
+    }
+
+    if (this.elMenu.classList.contains('visible') || this.elMp.classList.contains('visible')) {
+      this.weaponPreviewer.renderFrame(dt);
     }
 
     // Sync P2P Multiplayer avatars & packets even while menu is open during an active race!

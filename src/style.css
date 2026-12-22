@@ -12,6 +12,11 @@
   --tile-hover: rgba(255, 255, 255, 0.09);
   --input-bg: rgba(0, 0, 0, 0.35);
   --gun-silhouette: #cdd8f6;
+  --gun-body: #cbd7f5;
+  --gun-mid: #7485ad;
+  --gun-dark: #1d263d;
+  --gun-rim: rgba(255, 255, 255, 0.55);
+  --gun-core: #ffffff;
   --accent-cyan: #26d9ff;
   --accent-orange: #ff8c24;
   --accent-green: #39e58c;
@@ -39,6 +44,11 @@ body.light-mode {
   --tile-hover: rgba(15, 23, 42, 0.085);
   --input-bg: rgba(15, 23, 42, 0.06);
   --gun-silhouette: #1e293b;
+  --gun-body: #334155;
+  --gun-mid: #64748b;
+  --gun-dark: #0f172a;
+  --gun-rim: rgba(255, 255, 255, 0.72);
+  --gun-core: #ffffff;
   --accent-cyan: #0284c7;
   --accent-orange: #ea580c;
   --accent-green: #059669;
@@ -367,6 +377,21 @@ body {
   position: relative;
   width: 20px;
   height: 20px;
+  transition: transform 0.12s ease;
+}
+
+#crosshair.aiming {
+  transform: scale(0.72);
+}
+
+#crosshair.aiming .ch-dot {
+  background: var(--aim-accent, var(--accent-cyan));
+  box-shadow: 0 0 10px var(--aim-accent, var(--accent-cyan));
+}
+
+#crosshair.aiming .ch-line {
+  background: var(--aim-accent, var(--ch-color));
+  opacity: 0.78;
 }
 
 .ch-dot {
@@ -562,12 +587,16 @@ body {
 .home-box {
   position: relative;
   width: min(680px, 94vw);
-  background: var(--modal-bg);
+  background:
+    radial-gradient(ellipse at 50% -10%, rgba(38, 217, 255, 0.14), transparent 58%),
+    var(--modal-bg);
   border: 1.5px solid var(--modal-border);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 46px 40px 34px;
   text-align: center;
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.45);
+  box-shadow:
+    0 28px 80px rgba(0, 0, 0, 0.5),
+    0 0 48px rgba(38, 217, 255, 0.08);
 }
 
 .home-theme-btn {
@@ -648,13 +677,15 @@ body {
 .home-mode-btn.solo:hover {
   transform: translateY(-3px);
   border-color: var(--accent-orange);
-  background: rgba(255, 140, 36, 0.1);
+  background: rgba(255, 140, 36, 0.12);
+  box-shadow: 0 0 28px rgba(255, 140, 36, 0.24), inset 0 0 20px rgba(255, 140, 36, 0.1);
 }
 
 .home-mode-btn.mp:hover {
   transform: translateY(-3px);
   border-color: var(--accent-violet);
-  background: rgba(217, 70, 239, 0.1);
+  background: rgba(217, 70, 239, 0.12);
+  box-shadow: 0 0 28px rgba(217, 70, 239, 0.24), inset 0 0 20px rgba(217, 70, 239, 0.1);
 }
 
 .hm-icon {
@@ -693,14 +724,18 @@ body {
 
 /* Menu & Multiplayer Modal Boxes */
 .menu-box {
-  width: min(1060px, 96vw);
+  width: min(1080px, 96vw);
   max-height: 94vh;
   overflow-y: auto;
-  background: var(--modal-bg);
-  border: 1px solid var(--modal-border);
-  border-radius: 8px;
+  background:
+    radial-gradient(ellipse at 50% -15%, rgba(38, 217, 255, 0.11), transparent 54%),
+    var(--modal-bg);
+  border: 1.5px solid var(--modal-border);
+  border-radius: 12px;
   padding: 24px 28px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.35);
+  box-shadow:
+    0 28px 72px rgba(0, 0, 0, 0.48),
+    0 0 42px rgba(38, 217, 255, 0.07);
 }
 
 .menu-header-row {
@@ -917,34 +952,81 @@ body {
   color: var(--accent-orange);
 }
 
-/* Weapon Cards (5 Weapons incl. SNIPER) */
+/* Weapon Cards (5 Weapons incl. SNIPER — Modern Neon Glow Armory) */
 .weapon-grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 10px;
+  gap: 11px;
   margin-bottom: 16px;
 }
 
 .weapon-card {
+  --w-accent: var(--accent-cyan);
   position: relative;
-  background: var(--tile-bg);
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--w-accent) 11%, transparent), transparent 72%),
+    var(--tile-bg);
   border: 1.5px solid var(--glass-border);
-  border-radius: 6px;
-  padding: 12px 13px;
+  border-radius: 10px;
+  padding: 12px 13px 11px;
   cursor: pointer;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  transition: border-color 0.12s ease, background 0.12s ease, transform 0.1s ease;
+  transition:
+    border-color 0.18s ease,
+    background 0.18s ease,
+    transform 0.15s ease,
+    box-shadow 0.18s ease;
+}
+
+.weapon-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14%;
+  right: 14%;
+  height: 2px;
+  border-radius: 0 0 4px 4px;
+  background: var(--w-accent);
+  opacity: 0.25;
+  box-shadow: 0 0 12px var(--w-accent);
+  transition: opacity 0.18s ease, left 0.18s ease, right 0.18s ease;
 }
 
 .weapon-card:hover {
-  background: var(--tile-hover);
-  transform: translateY(-2px);
+  background:
+    radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--w-accent) 20%, transparent), transparent 72%),
+    var(--tile-hover);
+  border-color: color-mix(in srgb, var(--w-accent) 65%, transparent);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.28),
+    0 0 20px color-mix(in srgb, var(--w-accent) 22%, transparent);
+  transform: translateY(-3px);
+}
+
+.weapon-card:hover::before {
+  opacity: 0.8;
+  left: 8%;
+  right: 8%;
 }
 
 .weapon-card.equipped {
-  border-width: 2px;
+  border-color: var(--w-accent);
+  border-width: 1.5px;
+  background:
+    radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--w-accent) 24%, transparent), transparent 74%),
+    color-mix(in srgb, var(--w-accent) 9%, var(--tile-bg));
+  box-shadow:
+    0 0 26px color-mix(in srgb, var(--w-accent) 30%, transparent),
+    inset 0 0 22px color-mix(in srgb, var(--w-accent) 13%, transparent);
+}
+
+.weapon-card.equipped::before {
+  opacity: 1;
+  left: 0;
+  right: 0;
 }
 
 .w-card-head {
@@ -957,39 +1039,78 @@ body {
 .w-card-name {
   font-size: 13px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
+  color: var(--w-accent);
+  text-shadow: 0 0 12px color-mix(in srgb, var(--w-accent) 45%, transparent);
+}
+
+body.light-mode .w-card-name {
+  text-shadow: none;
 }
 
 .w-slot-tag {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 800;
-  padding: 2px 6px;
-  border-radius: 3px;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 999px;
   background: var(--kbd-bg);
   color: var(--text-muted);
+  border: 1px solid transparent;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .weapon-card.equipped .w-slot-tag {
+  background: var(--w-accent);
   color: #ffffff;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--w-accent) 65%, transparent);
 }
 
 .w-art {
+  position: relative;
   width: 100%;
-  height: 52px;
+  height: 86px;
+  border-radius: 7px;
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 58%, color-mix(in srgb, var(--w-accent) 22%, transparent), transparent 72%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(0, 0, 0, 0.2));
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  transition: background 0.18s ease, border-color 0.18s ease;
 }
 
-.w-art svg {
+body.light-mode .w-art {
+  background:
+    radial-gradient(ellipse at 50% 58%, color-mix(in srgb, var(--w-accent) 16%, transparent), transparent 72%),
+    linear-gradient(180deg, rgba(15, 23, 42, 0.02), rgba(15, 23, 42, 0.07));
+  border-color: rgba(15, 23, 42, 0.08);
+}
+
+.weapon-card.equipped .w-art {
+  border-color: color-mix(in srgb, var(--w-accent) 36%, transparent);
+}
+
+.w-preview-canvas {
   width: 100%;
-  max-width: 160px;
-  height: 48px;
-  overflow: visible;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.45));
+  transition: filter 0.2s ease;
 }
 
-.w-art .gun-body {
-  fill: var(--gun-silhouette);
+body.light-mode .w-preview-canvas {
+  filter: drop-shadow(0 4px 8px rgba(15, 23, 42, 0.2));
+}
+
+.weapon-card:hover .w-preview-canvas,
+.weapon-card.equipped .w-preview-canvas {
+  filter:
+    drop-shadow(0 6px 12px rgba(0, 0, 0, 0.48))
+    drop-shadow(0 0 14px color-mix(in srgb, var(--w-accent) 50%, transparent));
 }
 
 .w-card-meta {
@@ -1001,7 +1122,7 @@ body {
 
 .w-power-bars {
   display: flex;
-  gap: 2.5px;
+  gap: 3px;
   flex: 1;
   height: 6px;
 }
@@ -1010,6 +1131,11 @@ body {
   flex: 1;
   background: var(--pip-empty);
   border-radius: 2px;
+}
+
+.w-power-seg.lit {
+  background: var(--w-accent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--w-accent) 65%, transparent);
 }
 
 .w-ammo-count {
@@ -1057,13 +1183,17 @@ body {
 .level-card:hover {
   background: var(--tile-hover);
   border-color: var(--accent-cyan);
+  box-shadow: 0 0 18px rgba(38, 217, 255, 0.16);
   transform: translateY(-2px);
 }
 
 .level-card.selected {
   border-color: var(--accent-orange);
-  border-width: 2px;
-  background: rgba(255, 140, 36, 0.11);
+  border-width: 1.5px;
+  background: rgba(255, 140, 36, 0.12);
+  box-shadow:
+    0 0 22px rgba(255, 140, 36, 0.24),
+    inset 0 0 18px rgba(255, 140, 36, 0.1);
 }
 
 .level-card.readonly {
@@ -1163,6 +1293,7 @@ kbd {
 .primary-btn {
   background: var(--accent-orange);
   color: #ffffff;
+  box-shadow: 0 0 20px rgba(255, 140, 36, 0.32);
 }
 
 .sec-btn {

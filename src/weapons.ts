@@ -3,6 +3,7 @@ import { SynthAudio } from './audio';
 import { raycastOBBBlocks } from './physics';
 import { PlayerController } from './player';
 import { GameMode, OBBBlock, PlayerHitResult, RemotePlayerTarget, WeaponId } from './types';
+import { buildWeaponMesh } from './weaponModels';
 
 export interface WeaponSpec {
   id: WeaponId;
@@ -25,6 +26,9 @@ export interface WeaponSpec {
   drainsAllOnFire?: boolean;
   pellets: number;
   spread: number;
+  adsFov: number;
+  adsPos: [number, number, number];
+  adsSpreadMult: number;
   cameraKick: number;
   color: number;
   cssColor: string;
@@ -52,6 +56,9 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     drainsAllOnFire: true,
     pellets: 1,
     spread: 0.0,
+    adsFov: 30,
+    adsPos: [0, -0.125, -0.36],
+    adsSpreadMult: 0.0,
     cameraKick: 0.145,
     color: 0xd946ef,
     cssColor: '#d946ef',
@@ -74,6 +81,9 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     enemyStunSec: 0.45,
     pellets: 1,
     spread: 0.0,
+    adsFov: 56,
+    adsPos: [0, -0.095, -0.44],
+    adsSpreadMult: 0.0,
     cameraKick: 0.088,
     color: 0xff3355,
     cssColor: '#ff3355',
@@ -96,6 +106,9 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     enemyStunSec: 0.35,
     pellets: 7,
     spread: 0.085,
+    adsFov: 65,
+    adsPos: [0, -0.105, -0.46],
+    adsSpreadMult: 0.62,
     cameraKick: 0.052,
     color: 0xff8c24,
     cssColor: '#ff8c24',
@@ -118,6 +131,9 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     enemyStunSec: 0.2,
     pellets: 1,
     spread: 0.008,
+    adsFov: 62,
+    adsPos: [0, -0.095, -0.42],
+    adsSpreadMult: 0.35,
     cameraKick: 0.022,
     color: 0x39e58c,
     cssColor: '#39e58c',
@@ -140,6 +156,9 @@ export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
     enemyStunSec: 0.12,
     pellets: 1,
     spread: 0.018,
+    adsFov: 58,
+    adsPos: [0, -0.108, -0.46],
+    adsSpreadMult: 0.45,
     cameraKick: 0.011,
     color: 0x26d9ff,
     cssColor: '#26d9ff',
@@ -225,7 +244,12 @@ export class WeaponSystem {
   public loadout: WeaponId[] = ['revolver', 'pistol'];
   public currentWeapon: WeaponId = 'revolver';
   public mode: GameMode = 'contest';
-  public isScoped = false;
+  public isAiming = false;
+  public adsBlend = 0;
+
+  public get isScoped(): boolean {
+    return this.isAiming && this.currentWeapon === 'sniper';
+  }
 
   public charge = 1.0;
 
@@ -305,19 +329,11 @@ export class WeaponSystem {
     if (!this.loadout.includes(this.currentWeapon)) {
       this.currentWeapon = this.loadout[0];
     }
-    if (this.currentWeapon !== 'sniper') {
-      this.isScoped = false;
-    }
     this.syncVisibleMesh();
   }
 
-  public toggleScope(): boolean {
-    if (this.currentWeapon !== 'sniper') {
-      this.isScoped = false;
-      return false;
-    }
-    this.isScoped = !this.isScoped;
-    return this.isScoped;
+  public setAiming(aiming: boolean): void {
+    this.isAiming = aiming;
   }
 
   private syncVisibleMesh(): void {
@@ -337,108 +353,10 @@ export class WeaponSystem {
     this.gunPivot.position.set(0.32, -0.27, -0.58);
     this.viewScene.add(this.gunPivot);
 
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1d2230, flatShading: true, roughness: 0.45 });
-    const metalMat = new THREE.MeshStandardMaterial({ color: 0x7a88a8, flatShading: true, roughness: 0.28, metalness: 0.55 });
-    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xc2cee6, flatShading: true, roughness: 0.22, metalness: 0.7 });
-
-    // 0. Low-Poly Rail SNIPER (Long twin-prong barrel + floating holographic scope)
-    const violetGlow = new THREE.MeshBasicMaterial({ color: 0xd946ef });
-    const snpReceiver = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.125, 0.44), darkMat);
-    snpReceiver.position.set(0, 0.01, 0.02);
-    const snpRailL = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.042, 0.62), chromeMat);
-    snpRailL.position.set(-0.028, 0.032, -0.38);
-    const snpRailR = snpRailL.clone();
-    snpRailR.position.x = 0.028;
-    const snpCore = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.026, 0.6), violetGlow);
-    snpCore.position.set(0, 0.032, -0.36);
-    const snpScopeMount = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.045, 0.14), metalMat);
-    snpScopeMount.position.set(0, 0.09, -0.02);
-    const snpScopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.032, 0.28, 6), darkMat);
-    snpScopeTube.rotation.x = Math.PI / 2;
-    snpScopeTube.position.set(0, 0.125, -0.03);
-    const snpLens = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.29, 6), violetGlow);
-    snpLens.rotation.x = Math.PI / 2;
-    snpLens.position.set(0, 0.125, -0.03);
-    const snpGrip = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.18, 0.09), darkMat);
-    snpGrip.position.set(0, -0.11, 0.15);
-    snpGrip.rotation.x = 0.34;
-    this.weaponMeshes.sniper.add(
-      snpReceiver,
-      snpRailL,
-      snpRailR,
-      snpCore,
-      snpScopeMount,
-      snpScopeTube,
-      snpLens,
-      snpGrip
-    );
-
-    // 1. Low-Poly Heavy REVOLVER
-    const crimsonGlow = new THREE.MeshBasicMaterial({ color: 0xff3355 });
-    const revFrame = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.12, 0.26), darkMat);
-    revFrame.position.set(0, 0.0, 0.02);
-    const revDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.13, 6), chromeMat);
-    revDrum.rotation.x = Math.PI / 2;
-    revDrum.position.set(0, 0.02, 0.01);
-    const revBarrel = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.095, 0.34), chromeMat);
-    revBarrel.position.set(0, 0.035, -0.22);
-    const revCore = new THREE.Mesh(new THREE.BoxGeometry(0.074, 0.028, 0.26), crimsonGlow);
-    revCore.position.set(0, 0.035, -0.21);
-    const revHammer = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.05), metalMat);
-    revHammer.position.set(0, 0.075, 0.14);
-    revHammer.rotation.x = -0.4;
-    const revGrip = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.19, 0.095), darkMat);
-    revGrip.position.set(0, -0.12, 0.14);
-    revGrip.rotation.x = 0.38;
-    this.weaponMeshes.revolver.add(revFrame, revDrum, revBarrel, revCore, revHammer, revGrip);
-
-    // 2. Low-Poly Impulse SHOTGUN
-    const orangeGlow = new THREE.MeshBasicMaterial({ color: 0xff8c24 });
-    const sgBody = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.14, 0.46), darkMat);
-    const sgBarrelL = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.52, 6), metalMat);
-    sgBarrelL.rotation.x = Math.PI / 2;
-    sgBarrelL.position.set(-0.032, 0.04, -0.14);
-    const sgBarrelR = sgBarrelL.clone();
-    sgBarrelR.position.x = 0.032;
-    const sgPump = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.24), orangeGlow);
-    sgPump.position.set(0, -0.02, -0.14);
-    const sgCore = new THREE.Mesh(new THREE.BoxGeometry(0.142, 0.035, 0.18), orangeGlow);
-    sgCore.position.set(0, 0.03, 0.06);
-    const sgGrip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.18, 0.1), darkMat);
-    sgGrip.position.set(0, -0.12, 0.15);
-    sgGrip.rotation.x = 0.32;
-    this.weaponMeshes.shotgun.add(sgBody, sgBarrelL, sgBarrelR, sgPump, sgCore, sgGrip);
-
-    // 3. Low-Poly Tactical PISTOL
-    const greenGlow = new THREE.MeshBasicMaterial({ color: 0x39e58c });
-    const pisSlide = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.085, 0.29), metalMat);
-    pisSlide.position.set(0, 0.035, -0.04);
-    const pisLower = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.048, 0.25), darkMat);
-    pisLower.position.set(0, -0.018, -0.02);
-    const pisStripe = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.022, 0.21), greenGlow);
-    pisStripe.position.set(0, 0.035, -0.05);
-    const pisSightF = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.022, 0.022), greenGlow);
-    pisSightF.position.set(0, 0.086, -0.16);
-    const pisGrip = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.17, 0.088), darkMat);
-    pisGrip.position.set(0, -0.11, 0.08);
-    pisGrip.rotation.x = 0.28;
-    this.weaponMeshes.pistol.add(pisSlide, pisLower, pisStripe, pisSightF, pisGrip);
-
-    // 4. Low-Poly Pulse SMG
-    const cyanGlow = new THREE.MeshBasicMaterial({ color: 0x26d9ff });
-    const smgBody = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.13, 0.38), darkMat);
-    const smgTop = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.04, 0.42), metalMat);
-    smgTop.position.set(0, 0.075, -0.03);
-    const smgBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.26, 6), metalMat);
-    smgBarrel.rotation.x = Math.PI / 2;
-    smgBarrel.position.set(0, 0.03, -0.27);
-    const smgRail = new THREE.Mesh(new THREE.BoxGeometry(0.108, 0.03, 0.26), cyanGlow);
-    smgRail.position.set(0, 0.02, -0.05);
-    const smgMag = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.2, 0.08), cyanGlow);
-    smgMag.position.set(0, -0.13, -0.06);
-    smgMag.rotation.x = -0.22;
-    const smgGrip = sgGrip.clone();
-    this.weaponMeshes.smg.add(smgBody, smgTop, smgBarrel, smgRail, smgMag, smgGrip);
+    // Build all 5 editable Three.js futuristic 3D weapon models from weaponModels.ts
+    for (const id of WEAPON_ORDER) {
+      this.weaponMeshes[id] = buildWeaponMesh(id);
+    }
 
     const flashGeo = new THREE.OctahedronGeometry(0.11, 0);
     const flashMat = new THREE.MeshBasicMaterial({ color: 0xfff0aa });
@@ -467,7 +385,8 @@ export class WeaponSystem {
       this.independentAmmo[id] = WEAPON_SPECS[id].maxAmmo;
     }
     this.currentWeapon = this.loadout[0];
-    this.isScoped = false;
+    this.isAiming = false;
+    this.adsBlend = 0;
     this.syncVisibleMesh();
     this.fireCooldownTimer = 0;
     this.reloadLockoutTimer = 0;
@@ -492,7 +411,7 @@ export class WeaponSystem {
 
     if (next === this.currentWeapon) return false;
     this.currentWeapon = next;
-    this.isScoped = false;
+    this.adsBlend = 0;
     this.syncVisibleMesh();
     this.switchDrop = 0.16;
     this.fireCooldownTimer = Math.min(this.fireCooldownTimer, 0.06);
@@ -555,7 +474,8 @@ export class WeaponSystem {
       for (const id of WEAPON_ORDER) {
         this.independentAmmo[id] = 0;
       }
-      this.isScoped = false;
+      this.isAiming = false;
+      this.adsBlend = 0;
     } else if (!this.usesSharedCharge()) {
       this.independentAmmo[this.currentWeapon] = Math.max(
         0,
@@ -625,12 +545,14 @@ export class WeaponSystem {
     const traces: ShotTraceEvent[] = [];
     const playerHits: PlayerHitResult[] = [];
 
+    const effectiveSpread = this.isAiming ? spec.spread * spec.adsSpreadMult : spec.spread;
+
     for (let i = 0; i < spec.pellets; i++) {
       this._pelletDir.copy(this._aimDir);
-      if (spec.spread > 0) {
-        this._pelletDir.x += (Math.random() - 0.5) * spec.spread;
-        this._pelletDir.y += (Math.random() - 0.5) * spec.spread;
-        this._pelletDir.z += (Math.random() - 0.5) * spec.spread;
+      if (effectiveSpread > 0) {
+        this._pelletDir.x += (Math.random() - 0.5) * effectiveSpread;
+        this._pelletDir.y += (Math.random() - 0.5) * effectiveSpread;
+        this._pelletDir.z += (Math.random() - 0.5) * effectiveSpread;
         this._pelletDir.normalize();
       }
 
@@ -780,6 +702,12 @@ export class WeaponSystem {
       }
     }
 
+    const targetAds = this.isAiming ? 1 : 0;
+    this.adsBlend = THREE.MathUtils.lerp(this.adsBlend, targetAds, 1 - Math.exp(-18 * clampedDt));
+    if (Math.abs(this.adsBlend - targetAds) < 0.002) {
+      this.adsBlend = targetAds;
+    }
+
     this.gunPivot.visible = !this.isScoped;
 
     const horizSpeed = Math.hypot(player.vel.x, player.vel.z);
@@ -799,19 +727,24 @@ export class WeaponSystem {
       this.reloadSpin = 0;
     }
 
-    const bobX = Math.cos(this.bobTime * 0.5) * 0.012;
-    const bobY = Math.abs(Math.sin(this.bobTime)) * 0.014;
-    const fallSwayY = THREE.MathUtils.clamp(-player.vel.y * 0.0022, -0.04, 0.04);
+    const bobScale = 1 - this.adsBlend * 0.82;
+    const bobX = Math.cos(this.bobTime * 0.5) * 0.012 * bobScale;
+    const bobY = Math.abs(Math.sin(this.bobTime)) * 0.014 * bobScale;
+    const fallSwayY = THREE.MathUtils.clamp(-player.vel.y * 0.0022, -0.04, 0.04) * bobScale;
+
+    const baseX = THREE.MathUtils.lerp(0.32, spec.adsPos[0], this.adsBlend);
+    const baseY = THREE.MathUtils.lerp(-0.27, spec.adsPos[1], this.adsBlend);
+    const baseZ = THREE.MathUtils.lerp(-0.58, spec.adsPos[2], this.adsBlend);
 
     this.gunPivot.position.set(
-      0.32 + bobX,
-      -0.27 - bobY + fallSwayY - this.switchDrop,
-      -0.58 + this.recoilOffsetZ
+      baseX + bobX,
+      baseY - bobY + fallSwayY - this.switchDrop,
+      baseZ + this.recoilOffsetZ * (1 - this.adsBlend * 0.3)
     );
     this.gunPivot.rotation.set(
-      this.recoilPitch - this.reloadSpin,
+      this.recoilPitch * (1 - this.adsBlend * 0.35) - this.reloadSpin,
       0,
-      -player.cameraRoll * 0.6
+      -player.cameraRoll * (0.6 - this.adsBlend * 0.4)
     );
 
     for (let i = this.tracers.length - 1; i >= 0; i--) {
