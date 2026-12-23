@@ -4,8 +4,8 @@ import { EndlessRoom, generateEndlessRoom } from './endlessRoom';
 export const ENDLESS_BUFFER_SIZE = 5;
 export const ENDLESS_START_SECONDS = 60;
 export const ENDLESS_MAX_SECONDS = 90;
-export const ENDLESS_BEST_STORAGE_KEY = 'voidkick_endless_best_v3';
-export const OBJECTIVE_BONUS_SECONDS = 3;
+export const ENDLESS_BEST_STORAGE_KEY = 'voidkick_endless_best_v4';
+export const OBJECTIVE_BONUS_SECONDS = 2;
 
 const FIRST_ROOM_SECONDS_PER_HOP = 5;
 const LAST_ROOM_SECONDS_PER_HOP = 2.6;

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SynthAudio } from '../src/audio';
 import { ObjectiveRun, TARGET_MAX_DISTANCE } from '../src/objectiveRun';
 import { createOBBBlocks } from '../src/physics';
-import type { PlayerController } from '../src/player';
+import { PlayerController as Player, type PlayerController } from '../src/player';
 import { ObjectiveDef, OBBBlock, RemotePlayerTarget } from '../src/types';
 import { WeaponSystem } from '../src/weapons';
 
@@ -228,5 +228,103 @@ describe('task 18 comp. 8: o tiro real no alvo', () => {
     const [hit] = shoot(run.targets);
 
     expect(run.hitTarget(hit.targetId, hit.distance)).toBe(expected);
+  });
+});
+
+const pad = (blockIndex: number): ObjectiveDef => ({ kind: 'pad', pos: [blockIndex * 20, 0, 50], blockIndex });
+const many = (kind: 'core' | 'target', count: number) =>
+  Array.from({ length: count }, (_, i): ObjectiveDef => ({ kind, pos: [i * 20, 0, kind === 'core' ? 0 : -30] }));
+
+describe('task 22 comp. 1: vários de cada tipo', () => {
+  const full = () => loaded(pad(0), ...many('target', 5), ...many('core', 8), pad(1), pad(2), pad(3));
+  const counts = (run: ObjectiveRun) => (['core', 'target', 'pad'] as const).map((kind) => run.countOf(kind));
+  const takeCores = (run: ObjectiveRun, indexes: number[]) =>
+    indexes.forEach((i) => run.update(at(i * 20, 0, 1), at(i * 20, 0, -1), 0));
+  const hitAll = (run: ObjectiveRun) => [...run.targets].forEach((target) => run.hitTarget(target.id, 10));
+
+  it('8 núcleos, 5 alvos e 4 marcos em qualquer ordem; só o último completa', () => {
+    const run = full();
+    run.touchBlock(3);
+    takeCores(run, [7, 0, 1, 2, 3, 4, 5, 6]);
+    hitAll(run);
+    run.touchBlock(1);
+    run.touchBlock(0);
+    expect(run.isComplete).toBe(false);
+
+    run.touchBlock(2);
+
+    expect(run.isComplete).toBe(true);
+    expect(counts(run)).toEqual([{ done: 8, total: 8 }, { done: 5, total: 5 }, { done: 4, total: 4 }]);
+  });
+
+  it('pegar um núcleo não pega os outros', () => {
+    const run = full();
+
+    takeCores(run, [3]);
+
+    expect(run.countOf('core')).toEqual({ done: 1, total: 8 });
+  });
+
+  it('derrubar um alvo deixa os outros 4 vivos', () => {
+    const run = full();
+
+    run.hitTarget(run.targets[2].id, 10);
+
+    expect(run.targets.length).toBe(4);
+    expect(new Set(run.targets.map((target) => target.id)).size).toBe(4);
+  });
+
+  it('comp. 5: o progresso fica sem reset (queda no multiplayer) e a largada zera', () => {
+    const run = full();
+    takeCores(run, [0]);
+    run.hitTarget(run.targets[0].id, 10);
+    run.touchBlock(0);
+
+    run.update(at(500, -40, 0), at(500, -40, 0), 5);
+    expect(counts(run).map((count) => count.done)).toEqual([1, 1, 1]);
+    run.reset();
+
+    expect(counts(run).map((count) => count.done)).toEqual([0, 0, 0]);
+  });
+});
+
+describe('task 22 comp. 2: marco', () => {
+  it('passar pelo centro do bloco não cumpre', () => {
+    const run = loaded(pad(0));
+
+    run.update(at(0, 0, 51), at(0, 0, 49), 0);
+
+    expect([run.isComplete, run.countOf('pad')]).toEqual([false, { done: 0, total: 1 }]);
+  });
+
+  it('só o toque no bloco dele cumpre, e devolve true uma vez', () => {
+    const run = loaded(pad(2));
+
+    expect([run.touchBlock(1), run.touchBlock(2), run.touchBlock(2)]).toEqual([false, true, false]);
+    expect(run.isComplete).toBe(true);
+  });
+
+  it('sem marcos, tocar um bloco não faz nada', () => {
+    expect(loaded(CORE).touchBlock(0)).toBe(false);
+  });
+
+  it.each([
+    ['em pé no bloco que se move', 0.9, 1],
+    ['voando 4 m acima', 5, 0],
+  ])('com o jogador real %s: %s marco', (_case, height, done) => {
+    const blocks = createOBBBlocks([{ pos: [0, -0.5, 0], size: [6, 1, 6], motion: { offset: [2, 0, 0], period: 8 } }]);
+    const run = loaded({ kind: 'pad', pos: [0, -0.5, 0], blockIndex: 0 });
+    const player = new Player();
+    player.pos.set(0, height, 0);
+
+    Array.from({ length: 20 }, (_, i) =>
+      player.update(1 / 60, blocks, {
+        onJump() {},
+        onSlideBoost() {},
+        onSurfaceTouch: (_isNew, _normal, block) => { run.touchBlock(block.id); },
+      }, i / 60),
+    );
+
+    expect(run.countOf('pad').done).toBe(done);
   });
 });

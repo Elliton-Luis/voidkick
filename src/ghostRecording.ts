@@ -9,7 +9,7 @@ export interface GhostPose {
 }
 
 const FORMAT_PREFIX = 'G1:';
-const STORAGE_KEY_PREFIX = 'voidkick_ghost_v1_';
+const STORAGE_KEY_PREFIX = 'voidkick_ghost_v2_';
 const TIME_EPSILON = 1e-6;
 const POSITION_SCALE = 100;
 const YAW_SCALE = 1000;

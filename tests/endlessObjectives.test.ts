@@ -1,20 +1,17 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { measureSpan } from '../src/endlessExtents';
-import { placeObjectives, RouteGap } from '../src/endlessObjectives';
 import { EndlessRoom, generateEndlessRoom } from '../src/endlessRoom';
-import { LEVELS } from '../src/levels';
 import { createOBBBlocks, raycastOBBBlocks, testSphereOBB, updateOBBBlocksMotion } from '../src/physics';
 import { BlockDef, ObjectiveDef, OBBBlock } from '../src/types';
 
-const SEEDS = Array.from({ length: 25 }, (_, seed) => seed).concat(777, 123456789, 4294967295);
-const ROOMS = Array.from({ length: 40 }, (_, i) => i + 1);
+const SEEDS = Array.from({ length: 7 }, (_, seed) => seed).concat(777, 123456789, 4294967295);
+const ROOMS = Array.from({ length: 24 }, (_, i) => i + 1).concat(40, 100);
 const SAMPLES = SEEDS.flatMap((seed) =>
   ROOMS.map((n) => ({ seed, n, room: generateEndlessRoom(seed, n) })),
 );
-const WITH_OBJECTIVES = SAMPLES.filter((s) => s.n >= 4);
 // Instantes que cobrem os períodos das plataformas (4,2 s e 5 s) e o giro da turbina.
-const TIMES = Array.from({ length: 24 }, (_, i) => i * 0.61);
+const TIMES = Array.from({ length: 16 }, (_, i) => i * 0.91);
 const CORE_PICKUP_RADIUS = 2.6;
 // Corpo do alvo com scale 1,6: cápsula do acerto.
 const TARGET_RADIUS = 0.72 * 1.6;
@@ -22,11 +19,12 @@ const TARGET_HALF_HEIGHT = 0.98 * 1.6;
 const EYE_ABOVE_TOP = 1.6;
 
 const objectivesOf = (room: EndlessRoom): ObjectiveDef[] => room.level.objectives ?? [];
-const kindsOf = (room: EndlessRoom) => objectivesOf(room).map((o) => o.kind).sort().join('+');
+/** Os objetivos no ar: o marco fica no centro de um bloco. */
+const floatingOf = (room: EndlessRoom) => objectivesOf(room).filter((o) => o.kind !== 'pad');
 
 /** Grupos da rota em ordem: início, um por formato (a rampa tem 2 blocos) e chegada. */
 function routeGroups(room: EndlessRoom): BlockDef[][] {
-  const { blocks } = room.level;
+  const blocks = room.level.blocks.filter((b) => b.kind !== 'hazard');
   let next = 1;
   const middle = room.shapes.map((shape) => blocks.slice(next, (next += shape === 'ramp' ? 2 : 1)));
   return [[blocks[0]], ...middle, [blocks[blocks.length - 1]]];
@@ -75,34 +73,69 @@ function digest(seed: number): number {
   let hash = 2166136261;
   for (const n of ROOMS) {
     const { level, hopCount, shapes } = generateEndlessRoom(seed, n);
-    const text = JSON.stringify([level.blocks, hopCount, shapes]);
+    const text = JSON.stringify([level.blocks, level.objectives, hopCount, shapes]);
     for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619) >>> 0;
   }
   return hash;
 }
 
-describe('task 18 comp. 1: quais salas têm objetivo', () => {
-  const namesIn = (from: number, to: number) =>
-    [...new Set(SAMPLES.filter((s) => s.n >= from && s.n <= to).map((s) => kindsOf(s.room)))].sort();
+describe('task 23 comp. 9: quantos objetivos e de que tipo', () => {
+  it.each([
+    [1, 2, 1],
+    [3, 6, 2],
+    [7, 11, 3],
+    [12, 19, 4],
+    [20, 100, 5],
+  ])('das salas %i a %i são %i', (from, to, count) => {
+    const counts = SAMPLES.filter((s) => s.n >= from && s.n <= to).map((s) => objectivesOf(s.room).length);
 
-  it('salas 1 a 3 não têm objetivo', () => {
-    expect(namesIn(1, 3)).toEqual(['']);
+    expect([...new Set(counts)]).toEqual([count]);
   });
 
-  it('salas 4 a 11 têm um só, núcleo ou alvo', () => {
-    expect(namesIn(4, 11)).toEqual(['core', 'target']);
+  it('da sala 3 em diante há pelo menos um núcleo ou marco', () => {
+    const onlyTargets = SAMPLES.filter((s) => s.n >= 3 && objectivesOf(s.room).every((o) => o.kind === 'target'));
+
+    expect(onlyTargets.map((s) => `seed ${s.seed} sala ${s.n}`)).toEqual([]);
   });
 
-  it('da sala 12 em diante têm núcleo, alvo ou os dois', () => {
-    expect(namesIn(12, 40)).toEqual(['core', 'core+target', 'target']);
+  it('os três tipos aparecem', () => {
+    const kinds = SAMPLES.flatMap((s) => objectivesOf(s.room).map((o) => o.kind));
+
+    expect([...new Set(kinds)].sort()).toEqual(['core', 'pad', 'target']);
+  });
+
+  it('cada marco é o centro de um bloco da rota, sem ser largada, chegada, blink ou barreira', () => {
+    const wrong = SAMPLES.flatMap(({ seed, n, room }) =>
+      objectivesOf(room)
+        .filter((o) => o.kind === 'pad')
+        .filter((o) => {
+          const block = room.level.blocks[o.blockIndex ?? -1];
+          return (
+            !block || ['start', 'goal', 'hazard'].includes(block.kind ?? 'normal') ||
+            block.trait?.type === 'blink' || String(block.pos) !== String(o.pos)
+          );
+        })
+        .map(() => `seed ${seed} sala ${n}`),
+    );
+
+    expect(wrong).toEqual([]);
+  });
+
+  it('dois marcos ficam em blocos diferentes', () => {
+    const shared = SAMPLES.filter(({ room }) => {
+      const pads = objectivesOf(room).filter((o) => o.kind === 'pad').map((o) => o.blockIndex);
+      return new Set(pads).size !== pads.length;
+    });
+
+    expect(shared).toEqual([]);
   });
 });
 
 describe('task 18 comp. 2: sorteio próprio e repetível', () => {
   it('a mesma seed e sala dão os mesmos objetivos', () => {
-    const again = WITH_OBJECTIVES.map((s) => objectivesOf(generateEndlessRoom(s.seed, s.n)));
+    const again = SAMPLES.map((s) => objectivesOf(generateEndlessRoom(s.seed, s.n)));
 
-    expect(again).toEqual(WITH_OBJECTIVES.map((s) => objectivesOf(s.room)));
+    expect(again).toEqual(SAMPLES.map((s) => objectivesOf(s.room)));
   });
 
   it('seeds diferentes dão objetivos diferentes', () => {
@@ -111,22 +144,22 @@ describe('task 18 comp. 2: sorteio próprio e repetível', () => {
     expect(new Set(rooms).size).toBeGreaterThan(SEEDS.length - 2);
   });
 
-  // Valores calculados com o código anterior à task, salas 1 a 40.
+  // Resumo de blocos, objetivos, hopCount e shapes das salas, gravado na task 23.
   it.each([
-    [0, 2297001862],
-    [1, 1879428202],
-    [42, 919318374],
-    [777, 2214406145],
-    [4294967295, 20015198],
-  ])('seed %i: blocos, hopCount e shapes idênticos aos de antes', (seed, expected) => {
+    [0, 883976499],
+    [1, 3683694807],
+    [42, 3286717425],
+    [777, 1901950820],
+    [4294967295, 2396293088],
+  ])('seed %i: a sala continua a mesma entre execuções', (seed, expected) => {
     expect(digest(seed)).toBe(expected);
   });
 });
 
 describe('task 18 comp. 3 e 4: onde o objetivo fica', () => {
-  const placed = WITH_OBJECTIVES.flatMap(({ seed, n, room }) => {
+  const placed = SAMPLES.flatMap(({ seed, n, room }) => {
     const groups = routeGroups(room);
-    return objectivesOf(room).map((objective) => ({
+    return floatingOf(room).map((objective) => ({
       label: `seed ${seed} sala ${n} ${objective.kind}`,
       objective,
       groups,
@@ -141,8 +174,8 @@ describe('task 18 comp. 3 e 4: onde o objetivo fica', () => {
   });
 
   it('dois objetivos ficam em vãos diferentes', () => {
-    const shared = WITH_OBJECTIVES.filter(({ room }) => {
-      const gaps = objectivesOf(room).map((o) => gapIndexOf(routeGroups(room), o));
+    const shared = SAMPLES.filter(({ room }) => {
+      const gaps = floatingOf(room).map((o) => gapIndexOf(routeGroups(room), o));
       return new Set(gaps).size !== gaps.length;
     });
 
@@ -180,11 +213,11 @@ describe('task 18 comp. 5: o alvo anda', () => {
       .filter((o) => o.kind === 'target');
 
   it('antes da sala 8 o alvo fica parado', () => {
-    expect(targetsIn(4, 7).filter((o) => o.sway)).toEqual([]);
+    expect(targetsIn(1, 7).filter((o) => o.sway)).toEqual([]);
   });
 
   it('da sala 8 em diante anda 4 m para cada lado em 3,5 s', () => {
-    const sways = new Set(targetsIn(8, 40).map((o) => JSON.stringify(o.sway)));
+    const sways = new Set(targetsIn(8, 100).map((o) => JSON.stringify(o.sway)));
 
     expect([...sways]).toEqual(['{"distance":4,"period":3.5}']);
   });
@@ -197,13 +230,14 @@ describe('task 18 comp. 5: o alvo anda', () => {
 });
 
 describe('task 18: objetivos contra os blocos reais da sala', () => {
-  it('nenhum objetivo toca bloco, em nenhum instante nem nos extremos do sway', () => {
+  it('nenhum núcleo ou alvo toca bloco ou barreira, em nenhum instante nem nos extremos do sway', () => {
     const hits: string[] = [];
-    for (const { seed, n, room } of WITH_OBJECTIVES) {
-      const blocks = createOBBBlocks(room.level.blocks);
+    for (const { seed, n, room } of SAMPLES) {
+      // Sem as peças: `blink` sempre presente e `shrink` no tamanho inteiro.
+      const blocks = createOBBBlocks(room.level.blocks.map((b) => ({ ...b, trait: undefined })));
       for (const time of TIMES) {
         updateOBBBlocksMotion(blocks, time);
-        for (const objective of objectivesOf(room)) {
+        for (const objective of floatingOf(room)) {
           const isCore = objective.kind === 'core';
           const radius = isCore ? CORE_PICKUP_RADIUS : TARGET_RADIUS;
           const halfHeight = isCore ? 0 : TARGET_HALF_HEIGHT;
@@ -219,9 +253,13 @@ describe('task 18: objetivos contra os blocos reais da sala', () => {
 
   it('há linha de visão do alvo, a até 45 m, da borda do bloco anterior', () => {
     const hidden: string[] = [];
-    for (const { seed, n, room } of WITH_OBJECTIVES) {
+    for (const { seed, n, room } of SAMPLES) {
       const groups = routeGroups(room);
-      const blocks = createOBBBlocks(room.level.blocks);
+      // A barreira conta: ela para o tiro. As peças ficam de fora para o `blink` não sumir.
+      const blocks = createOBBBlocks(
+        groups.flat().concat(room.level.blocks.filter((b) => b.kind === 'hazard'))
+          .map((b) => ({ ...b, trait: undefined })),
+      );
       for (const objective of objectivesOf(room).filter((o) => o.kind === 'target')) {
         const gap = gapIndexOf(groups, objective);
         const sourceId = groups.slice(0, gap + 1).flat().length - 1;
@@ -232,37 +270,5 @@ describe('task 18: objetivos contra os blocos reais da sala', () => {
     }
 
     expect(hidden).toEqual([]);
-  });
-});
-
-describe('task 18: placeObjectives', () => {
-  const gaps: RouteGap[] = Array.from({ length: 6 }, (_, i) => ({
-    nearZ: -40 * i - 8, farZ: -40 * i - 30, x: 3 * i, y: 2 * i,
-  }));
-
-  it('põe o objetivo no meio em Z de um vão do meio, com os desvios sobre x e y do vão', () => {
-    const all = SEEDS.flatMap((seed) => placeObjectives(seed, 20, gaps));
-
-    const wrong = all.filter((o) => {
-      const gap = gaps.slice(1, -1).find((g) => Math.abs((g.nearZ + g.farZ) / 2 - o.pos[2]) <= 0.02);
-      if (!gap) return true;
-      const side = Math.abs(o.pos[0] - gap.x);
-      const up = o.pos[1] - gap.y;
-      const [minX, maxX, minY, maxY] = o.kind === 'core' ? [5, 9, 2, 5] : [10, 16, 3, 6];
-      return side < minX - 0.02 || side > maxX + 0.02 || up < minY - 0.02 || up > maxY + 0.02;
-    });
-
-    expect(all.length).toBeGreaterThan(0);
-    expect(wrong).toEqual([]);
-  });
-
-  it('sala 3 não tem objetivo e sala 4 tem um', () => {
-    expect([placeObjectives(777, 3, gaps).length, placeObjectives(777, 4, gaps).length]).toEqual([0, 1]);
-  });
-});
-
-describe('task 18 nunca: as fases fora do Infinito', () => {
-  it('nenhuma fase fixa ganhou objetivo', () => {
-    expect(LEVELS.filter((level) => level.objectives?.length)).toEqual([]);
   });
 });

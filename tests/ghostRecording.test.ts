@@ -156,6 +156,8 @@ describe('task 05 comp. 4: texto invalido', () => {
   });
 });
 
+const NEW_KEY = (rest: string) => new RegExp(`^voidkick_ghost_v(?!1_)\\d+_${rest}$`);
+
 describe('task 05 comp. 6: gravacao no storage', () => {
   it('grava por modo e fase e le de volta, sem misturar', () => {
     const { items, storage } = fakeStorage();
@@ -163,7 +165,7 @@ describe('task 05 comp. 6: gravacao no storage', () => {
 
     saveGhost(storage, 'contest', 'lvl_1', text);
 
-    expect([...items.keys()]).toEqual(['voidkick_ghost_v1_contest_lvl_1']);
+    expect([...items.keys()]).toEqual([expect.stringMatching(NEW_KEY('contest_lvl_1'))]);
     expect(loadGhost(storage, 'contest', 'lvl_1')!.durationSec).toBeCloseTo(2, 2);
     expect(loadGhost(storage, 'speed', 'lvl_1')).toBeNull();
     expect(loadGhost(storage, 'contest', 'lvl_2')).toBeNull();
@@ -176,7 +178,7 @@ describe('task 05 comp. 6: gravacao no storage', () => {
 
     saveGhost(storage, 'contest', 'lvl_1', null);
 
-    expect([...items.keys()]).toEqual(['voidkick_ghost_v1_speed_lvl_1']);
+    expect([...items.keys()]).toEqual([expect.stringMatching(NEW_KEY('speed_lvl_1'))]);
   });
 
   it('gravacao que falha apaga o fantasma antigo', () => {
@@ -191,7 +193,8 @@ describe('task 05 comp. 6: gravacao no storage', () => {
 
   it('texto invalido gravado nao vira fantasma', () => {
     const { items, storage } = fakeStorage();
-    items.set('voidkick_ghost_v1_speed_lvl_3', '{lixo');
+    saveGhost(storage, 'speed', 'lvl_3', record(1));
+    items.set([...items.keys()][0], '{lixo');
 
     expect(loadGhost(storage, 'speed', 'lvl_3')).toBeNull();
   });
@@ -202,5 +205,20 @@ describe('task 05 comp. 6: gravacao no storage', () => {
     expect(loadGhost(broken, 'contest', 'lvl_1')).toBeNull();
     expect(() => saveGhost(broken, 'contest', 'lvl_1', 'x')).not.toThrow();
     expect(() => saveGhost(broken, 'contest', 'lvl_1', null)).not.toThrow();
+  });
+});
+
+describe('task 23 comp. 7: o fantasma recomeca em chave nova', () => {
+  it('o fantasma antigo nao e lido e fica gravado como estava', () => {
+    const { items, storage } = fakeStorage();
+    items.set('voidkick_ghost_v1_speed_lvl_1', record(1)!);
+    const old = items.get('voidkick_ghost_v1_speed_lvl_1');
+
+    const loaded = loadGhost(storage, 'speed', 'lvl_1');
+    saveGhost(storage, 'speed', 'lvl_1', record(2));
+
+    expect(loaded).toBeNull();
+    expect(items.get('voidkick_ghost_v1_speed_lvl_1')).toBe(old);
+    expect(items.size).toBe(2);
   });
 });

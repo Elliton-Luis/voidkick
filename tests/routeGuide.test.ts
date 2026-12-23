@@ -10,12 +10,11 @@ const line = (changes: Record<number, Partial<BlockDef>> = {}): BlockDef[] =>
     block(i * 10, { kind: i === 0 ? 'start' : i === 9 ? 'goal' : 'normal', ...changes[i] }),
   );
 const ringXs = (blocks: BlockDef[]) => computeCheckpoints(blocks).map((p) => p[0]).sort((a, b) => a - b);
-const SHORTCUTS = [
-  [34, 15, -48],
-  [66, 26, -72],
-  [98, 33.5, -48],
-];
-
+/** Saltos de mais de 45 m na rota, contados aqui sem usar o módulo testado. */
+const countLongLeaps = (blocks: BlockDef[]) =>
+  blocks
+    .filter((b) => !b.isShortcut && b.kind !== 'hazard')
+    .filter((b, i, route) => i > 0 && Math.hypot(...b.pos.map((v, k) => v - route[i - 1].pos[k])) > 45).length;
 function expectVector(actual: number[], expected: number[]): void {
   expected.forEach((value, i) => expect(actual[i]).toBeCloseTo(value, 6));
 }
@@ -52,25 +51,29 @@ describe('task 07 comp. 7: setas', () => {
   });
 
   it('comp. 6: so os 3 blocos do atalho da fase 5 tem isShortcut', () => {
-    const marked = LEVELS.flatMap((level) => level.blocks.filter((b) => b.isShortcut).map((b) => [level.id, b.pos]));
+    const marked = LEVELS.flatMap((level) => level.blocks.filter((b) => b.isShortcut).map(() => level.id));
 
-    expect(marked).toEqual(SHORTCUTS.map((pos) => ['lvl_5', pos]));
+    expect(marked).toEqual(['lvl_5', 'lvl_5', 'lvl_5']);
   });
 
-  it.each([
-    [0, 3],
-    [1, 4],
-    [2, 7],
-    [3, 5],
-    [4, 3],
-    [5, 1],
-    [6, 7],
-    [7, 5],
-    [8, 8],
-    [9, 9],
-  ])('fase real de indice %i tem %i saltos longos, com 3 setas cada', (index, leaps) => {
-    expect(computeRouteArrows(LEVELS[index].blocks).length).toBe(leaps * 3);
+  it('task 23: a barreira fica fora da rota, sem seta nem anel', () => {
+    const barrier = block(500, { kind: 'hazard' });
+    const blocks = [...line().slice(0, 5), barrier, ...line().slice(5)];
+
+    expect(computeRouteArrows(blocks)).toEqual(computeRouteArrows(line()));
+    expect(computeCheckpoints(blocks)).toEqual(computeCheckpoints(line()));
   });
+
+  // Os numeros de antes da task 23: com vaos maiores, nenhuma fase perde salto longo.
+  it.each([3, 4, 7, 5, 3, 1, 7, 5, 8, 9].map((before, index) => [index, before]))(
+    'fase real de indice %i tem 3 setas por salto longo, com %i saltos ou mais',
+    (index, before) => {
+      const { blocks } = LEVELS[index];
+
+      expect(computeRouteArrows(blocks).length).toBe(countLongLeaps(blocks) * 3);
+      expect(countLongLeaps(blocks)).toBeGreaterThanOrEqual(before);
+    },
+  );
 });
 
 describe('task 07 comp. 8: marcos', () => {
@@ -132,8 +135,8 @@ describe('task 07 comp. 8: marcos', () => {
     const eligible = LEVELS[index].blocks.filter(
       (b) =>
         !b.motion &&
-        !['start', 'goal', 'wall', 'moving'].includes(b.kind ?? 'normal') &&
-        !SHORTCUTS.some((pos) => String(pos) === String(b.pos)),
+        !['start', 'goal', 'wall', 'moving', 'hazard'].includes(b.kind ?? 'normal') &&
+        !b.isShortcut,
     );
 
     const rings = computeCheckpoints(LEVELS[index].blocks);

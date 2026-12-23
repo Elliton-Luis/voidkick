@@ -1,13 +1,21 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createThemeMaterials, getBlockPalette, ThemeMaterials } from './levelMaterials';
+import { createTraitBlockView, TraitBlockView } from './traitBlockView';
 import { LevelDef, OBBBlock, ThemeMode } from './types';
 import { copyScaledBox, copyScaledBoxEdges } from './unitShapes';
 
 export interface LevelMeshes {
   root: THREE.Group;
   movingMeshes: Map<number, THREE.Mesh>;
+  traitViews: Map<number, TraitBlockView>;
+  materials: ThemeMaterials;
   goalPortal: THREE.Group;
+}
+
+/** Blocos que somem, encolhem, desabam ou matam não entram na malha única. */
+function hasTraitView(block: OBBBlock): boolean {
+  return block.trait !== undefined || block.kind === 'hazard';
 }
 
 function createBoxGeometry(block: OBBBlock): THREE.BoxGeometry {
@@ -150,18 +158,25 @@ export class LevelMeshBuilder {
     const root = new THREE.Group();
     const movingMeshes = new Map<number, THREE.Mesh>();
     const nodeGeometry = new THREE.OctahedronGeometry(0.48, 0);
-    addStaticBlocks(root, blocks.filter((block) => !block.motion), theme, materials);
+    const traitViews = new Map<number, TraitBlockView>();
+    const fixed = blocks.filter((block) => !block.motion && !hasTraitView(block));
+    addStaticBlocks(root, fixed, theme, materials);
 
     for (const block of blocks) {
-      if (!block.motion) continue;
-      const mesh = createMovingBlock(block, theme, materials);
-      movingMeshes.set(block.id, mesh);
-      root.add(mesh);
+      if (hasTraitView(block)) {
+        const view = createTraitBlockView(block, materials);
+        traitViews.set(block.id, view);
+        root.add(view.root);
+      } else if (block.motion) {
+        const mesh = createMovingBlock(block, theme, materials);
+        movingMeshes.set(block.id, mesh);
+        root.add(mesh);
+      }
       addRail(root, block, nodeGeometry, materials);
     }
 
     const goalPortal = createGoalPortal(level, materials);
     root.add(goalPortal);
-    return { root, movingMeshes, goalPortal };
+    return { root, movingMeshes, traitViews, materials, goalPortal };
   }
 }

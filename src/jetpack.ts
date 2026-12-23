@@ -44,6 +44,8 @@ function isApproachingBlock(player: PlayerController, block: OBBBlock): boolean 
 /** A previsão é feita do ponto de vista do bloco, para contar plataformas em movimento. */
 function willTouchBlockSoon(player: PlayerController, blocks: OBBBlock[]): boolean {
   for (const block of blocks) {
+    // A barreira não devolve o pulo: perto dela o jato continua livre.
+    if (!block.isSolid || block.kind === 'hazard') continue;
     getBlockVelocityAtPoint(block, player.pos, relativeVelocity);
     relativeVelocity.subVectors(player.vel, relativeVelocity);
     const distance = relativeVelocity.length() * JUMP_BUFFER_SEC;

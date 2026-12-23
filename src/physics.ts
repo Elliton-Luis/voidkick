@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { updateBlockTraits } from './blockTraits';
 import { BlockDef, OBBBlock, RayHit } from './types';
 
 const _localCenter = new THREE.Vector3();
@@ -49,10 +50,16 @@ export function createOBBBlocks(defs: BlockDef[]): OBBBlock[] {
       motion: def.motion,
       linearVel: new THREE.Vector3(),
       angularVel: new THREE.Vector3(),
+      trait: def.trait,
+      isSolid: true,
+      scale: 1,
+      touchedAt: null,
+      baseSize: size.clone(),
     };
 
     // Initialize at t = 0
     updateSingleOBBMotion(block, 0);
+    updateBlockTraits([block], 0);
     return block;
   });
 }
@@ -112,6 +119,7 @@ export function updateOBBBlocksMotion(blocks: OBBBlock[], timeSec: number): void
       updateSingleOBBMotion(b, timeSec);
     }
   }
+  updateBlockTraits(blocks, timeSec);
 }
 
 /**
@@ -144,6 +152,7 @@ export function testSphereOBB(
   outNormal: THREE.Vector3,
   outClosestWorld?: THREE.Vector3
 ): number | null {
+  if (!block.isSolid) return null;
   const maxReach = radius + margin + block.boundingRadius;
   if (sphereCenter.distanceToSquared(block.pos) > maxReach * maxReach) {
     return null;
@@ -224,6 +233,7 @@ export function raycastOBBBlocks(
   let bestDist = maxDistance;
 
   for (const block of blocks) {
+    if (!block.isSolid) continue;
     _rayLocalOrigin.subVectors(origin, block.pos).applyQuaternion(block.invQuat);
     _rayLocalDir.copy(direction).applyQuaternion(block.invQuat).normalize();
 

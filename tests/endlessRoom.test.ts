@@ -24,12 +24,15 @@ const manyRooms = (number: number, count = 200) =>
 const difficulty = (number: number) => Math.min(1, (number - 1) / 20);
 const label = (s: Sample) => `seed ${s.seed} sala ${s.number}`;
 
+/** Largada, formatos e chegada, sem as barreiras. */
+const routeOf = (room: EndlessRoom): BlockDef[] => room.level.blocks.filter((b) => b.kind !== 'hazard');
+
 /** Blocos de cada formato, na ordem da rota; a rampa tem 2 blocos. */
 function shapeGroups(room: EndlessRoom): { shape: ShapeId; blocks: BlockDef[] }[] {
   let next = 1;
   return room.shapes.map((shape) => {
     const count = shape === 'ramp' ? 2 : 1;
-    const blocks = room.level.blocks.slice(next, next + count);
+    const blocks = routeOf(room).slice(next, next + count);
     next += count;
     return { shape, blocks };
   });
@@ -37,7 +40,8 @@ function shapeGroups(room: EndlessRoom): { shape: ShapeId; blocks: BlockDef[] }[
 
 /** Extensao maxima do bloco em um eixo do mundo, com rotacao, oscilacao e giro. */
 function extent(def: BlockDef, axis: 1 | 2): [number, number] {
-  const block = createOBBBlocks([def])[0];
+  // Sem a peça: o `shrink` conta no tamanho inteiro.
+  const block = createOBBBlocks([{ ...def, trait: undefined }])[0];
   const spin = def.motion?.spinDeg;
   const rate = spin ? Math.min(...spin.map(Math.abs).filter((v) => v > 0)) : 0;
   const steps = rate ? 1440 : 1;
@@ -110,7 +114,7 @@ describe('task 11: quantidade, inicio, chegada e textos (comp. 3, 4, 5, 13, 14)'
 
     expect(room.hopCount).toBe(hops);
     expect(room.shapes).toHaveLength(hops);
-    expect(room.level.blocks).toHaveLength(2 + hops + room.shapes.filter((s) => s === 'ramp').length);
+    expect(routeOf(room)).toHaveLength(2 + hops + room.shapes.filter((s) => s === 'ramp').length);
   });
 
   it('o primeiro bloco e o inicio padrao', () => {
@@ -253,7 +257,7 @@ describe('task 11: limites da rota (comp. 2, 9, 10, 11 e Nunca)', () => {
       ];
       for (let i = 1; i < route.length; i++) {
         const gap = zRange(route[i - 1].blocks)[0] - zRange(route[i].blocks)[1];
-        if (gap < 14 + 14 * d - TOLERANCE || gap > 20 + 20 * d + TOLERANCE) {
+        if (gap < 18 + 18 * d - TOLERANCE || gap > 26 + 24 * d + TOLERANCE) {
           wrong.push(`${label(s)} ${route[i - 1].shape}->${route[i].shape}: ${gap.toFixed(2)}`);
         }
       }
@@ -300,5 +304,50 @@ describe('task 11: limites da rota (comp. 2, 9, 10, 11 e Nunca)', () => {
 
   it('nenhuma sala da amostra tem NaN ou infinito', () => {
     for (const s of samples) expect(numbersOf(s.room).every(Number.isFinite), label(s)).toBe(true);
+  });
+});
+
+describe('task 23 comp. 10: peças nas salas', () => {
+  const FIRST_ROOM = { shrink: 3, crumble: 5, blink: 7, hazard: 10 } as const;
+  const piecesOf = (room: EndlessRoom): string[] =>
+    room.level.blocks.flatMap((b) => [...(b.trait ? [b.trait.type] : []), ...(b.kind === 'hazard' ? ['hazard'] : [])]);
+
+  it.each(Object.entries(FIRST_ROOM))('%s aparece a partir da sala %i e não antes', (piece, first) => {
+    const before = Array.from({ length: first - 1 }, (_, i) => manyRooms(i + 1, 40)).flat();
+    const from = manyRooms(first, 100);
+
+    expect(before.filter((room) => piecesOf(room).includes(piece))).toEqual([]);
+    expect(from.some((room) => piecesOf(room).includes(piece))).toBe(true);
+  });
+
+  it('na sala 20 cerca de 1 bloco da rota em cada 3 tem peça', () => {
+    const middles = manyRooms(20).flatMap((room) => routeOf(room).slice(1, -1));
+
+    const share = middles.filter((b) => b.trait).length / middles.length;
+
+    expect(share).toBeGreaterThan(0.26);
+    expect(share).toBeLessThan(0.41);
+  });
+
+  it('a largada e a chegada não têm peça', () => {
+    const ends = samples.flatMap((s) => [s.room.level.blocks[0], s.room.level.blocks.at(-1)!]);
+
+    expect(ends.filter((b) => b.trait || b.kind === 'hazard')).toEqual([]);
+  });
+
+  it('nenhuma barreira cruza em Z um bloco da rota, com o movimento contado', () => {
+    const crossed = samples.filter((s) =>
+      s.room.level.blocks
+        .filter((b) => b.kind === 'hazard')
+        .some((barrier) => {
+          const [low, high] = zRange([barrier]);
+          return routeOf(s.room).some((block) => {
+            const [min, max] = zRange([block]);
+            return low < max && high > min;
+          });
+        }),
+    );
+
+    expect(crossed.map(label)).toEqual([]);
   });
 });

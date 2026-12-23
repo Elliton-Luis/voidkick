@@ -25,6 +25,93 @@ export function getBlockPalette(kind: BlockKind, isMoving: boolean, theme: Theme
   }
 }
 
+const WARNING_STEPS = 16;
+
+type ColoredMaterial = THREE.Material & { color: THREE.Color; emissive?: THREE.Color };
+
+function blendMaterial<T extends ColoredMaterial>(from: T, to: ColoredMaterial, amount: number): T {
+  const blended = from.clone() as T;
+  blended.color.lerp(to.color, amount);
+  if (blended.emissive && to.emissive) blended.emissive.lerp(to.emissive, amount);
+  blended.opacity = THREE.MathUtils.lerp(from.opacity, to.opacity, amount);
+  return blended;
+}
+
+function createWarningRamp<F extends ColoredMaterial, E extends ColoredMaterial>(
+  base: { fill: F; edge: E },
+  alert: { fill: ColoredMaterial; edge: ColoredMaterial }
+): { fill: F; edge: E }[] {
+  return Array.from({ length: WARNING_STEPS + 1 }, (_, step) => ({
+    fill: blendMaterial(base.fill, alert.fill, step / WARNING_STEPS),
+    edge: blendMaterial(base.edge, alert.edge, step / WARNING_STEPS),
+  }));
+}
+
+function createSolidLook(fill: number, edge: number, light: boolean) {
+  return {
+    fill: new THREE.MeshStandardMaterial({
+      color: fill,
+      emissive: fill,
+      emissiveIntensity: light ? 0.12 : 0.35,
+      flatShading: true,
+      roughness: 0.6,
+    }),
+    edge: new THREE.LineBasicMaterial({ color: edge }),
+  };
+}
+
+function createTraitStyles(light: boolean) {
+  const look = (fill: number, edge: number) => createSolidLook(fill, edge, light);
+  return {
+    blink: {
+      fill: new THREE.MeshBasicMaterial({
+        color: light ? 0x67e8f9 : 0x00d5ff,
+        transparent: true,
+        opacity: light ? 0.45 : 0.24,
+      }),
+      edge: new THREE.LineDashedMaterial({
+        color: light ? 0x0e7490 : 0x6cefff,
+        dashSize: 0.7,
+        gapSize: 0.45,
+      }),
+    },
+    shrink: light ? look(0xfde047, 0x713f12) : look(0x6b5800, 0xfff176),
+    crumble: light ? look(0xfb923c, 0x7c2d12) : look(0x6e3208, 0xffb066),
+    hazard: light ? look(0xdc2626, 0x450a0a) : look(0xc80f28, 0xffc2c9),
+  };
+}
+
+function createTraitMaterials(theme: ThemeMode) {
+  const light = theme === 'light';
+  const styles = createTraitStyles(light);
+  const alert = light
+    ? createSolidLook(0xf43f5e, 0x4c0519, light)
+    : createSolidLook(0xff2d78, 0xffffff, light);
+
+  return {
+    ...styles,
+    /** Do visual normal (primeiro) ao de alerta (último), prontos para não criar nada por quadro. */
+    warning: {
+      blink: createWarningRamp(styles.blink, alert),
+      shrink: createWarningRamp(styles.shrink, alert),
+      crumble: createWarningRamp(styles.crumble, alert),
+      hazard: createWarningRamp(styles.hazard, alert),
+    },
+    ghost: new THREE.LineBasicMaterial({
+      color: light ? 0x0e7490 : 0x22d3ee,
+      transparent: true,
+      opacity: light ? 0.4 : 0.3,
+    }),
+    glow: new THREE.MeshBasicMaterial({
+      color: 0xff1f3d,
+      transparent: true,
+      opacity: light ? 0.22 : 0.3,
+      depthWrite: false,
+      blending: light ? THREE.NormalBlending : THREE.AdditiveBlending,
+    }),
+  };
+}
+
 // A ordem de criação define a ordem de desenho: o preenchimento vem antes das arestas.
 export function createThemeMaterials(theme: ThemeMode) {
   const light = theme === 'light';
@@ -57,6 +144,7 @@ export function createThemeMaterials(theme: ThemeMode) {
       side: THREE.DoubleSide,
       depthWrite: false,
     }),
+    traits: createTraitMaterials(theme),
   };
 }
 

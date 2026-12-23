@@ -6,8 +6,9 @@ import { createOBBBlocks } from '../src/physics';
 import { OBBBlock, ThemeMode } from '../src/types';
 import { listMeshes } from './sceneReading';
 
-// lvl_5 tem blocos parados, com deslocamento e com giro
-const level = LEVELS[4];
+// lvl_5 tem blocos parados, com deslocamento e com giro. Os blocos com peça e as barreiras têm
+// malha própria (task 21 comp. 10) e ficam fora das provas do bloco comum.
+const level = { ...LEVELS[4], blocks: LEVELS[4].blocks.filter((b) => !b.trait && b.kind !== 'hazard') };
 
 const THEMES = [
   {
@@ -228,6 +229,20 @@ function listMaterials(root: THREE.Object3D): Set<THREE.Material> {
   });
   return materials;
 }
+
+describe('task 21 comp. 10: peças fora da malha única', () => {
+  it('a fase 5 inteira junta só os blocos parados, sem peça e sem barreira', () => {
+    const full = LEVELS[4];
+    const blocks = createOBBBlocks(full.blocks);
+    const { root, movingMeshes, goalPortal } = new LevelMeshBuilder().build(blocks, full, 'dark');
+    const common = blocks.filter((b) => !b.motion && !b.trait && b.kind !== 'hazard');
+
+    const { fills } = findVertexColored({ blocks, root, movingMeshes, goalPortal });
+
+    expect(common.length).toBeLessThan(blocks.filter((b) => !b.motion).length);
+    expect(countCorners(fills[0].geometry)).toBe(36 * common.length);
+  });
+});
 
 describe('task 01 comp. 12: materiais por tema', () => {
   it.each(THEMES)('nao cria material novo no segundo build do tema $theme', ({ theme }) => {

@@ -26,6 +26,11 @@ export function pickBetween(random: RandomSource, min: number, max: number): num
   return min + random() * (max - min);
 }
 
+/** Sorteia um item e o tira da lista. */
+export function takeRandom<T>(random: RandomSource, items: T[]): T {
+  return items.splice(Math.floor(random() * items.length), 1)[0];
+}
+
 function pickProportion(random: RandomSource): number {
   return pickBetween(random, MIN_PROPORTION, MAX_PROPORTION);
 }

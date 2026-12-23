@@ -3,15 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SynthAudio } from '../src/audio';
 import type { MovementEffects } from '../src/movementEffects';
 import { formatLockedPortal, showObjectiveHud } from '../src/objectiveHud';
-import { ObjectiveRun } from '../src/objectiveRun';
+import { isObjectiveId, ObjectiveRun } from '../src/objectiveRun';
 import { ObjectiveStage } from '../src/objectiveStage';
+import { createOBBBlocks } from '../src/physics';
 import { ObjectiveDef } from '../src/types';
 
 const CORE: ObjectiveDef = { kind: 'core', pos: [0, 0, 0] };
 const TARGET: ObjectiveDef = { kind: 'target', pos: [10, 5, -30] };
-const NO_CORE = 'PORTAL TRANCADO · FALTA O NÚCLEO · R RECOMEÇA';
-const NO_TARGET = 'PORTAL TRANCADO · FALTA O ALVO · R RECOMEÇA';
-const NEITHER = 'PORTAL TRANCADO · FALTAM O NÚCLEO E O ALVO · R RECOMEÇA';
+const NO_CORE = 'PORTAL TRANCADO · FALTA 1 NÚCLEO · R RECOMEÇA';
+const NO_TARGET = 'PORTAL TRANCADO · FALTA 1 ALVO · R RECOMEÇA';
+const NEITHER = 'PORTAL TRANCADO · FALTAM 1 NÚCLEO E 1 ALVO · R RECOMEÇA';
+const pad = (blockIndex: number): ObjectiveDef => ({ kind: 'pad', pos: [blockIndex * 20, 0, 50], blockIndex });
+const cores = (count: number) => Array.from({ length: count }, (_, i): ObjectiveDef => ({ kind: 'core', pos: [i * 20, 0, 0] }));
 
 function fakeElement() {
   const classes = new Set<string>();
@@ -44,6 +47,7 @@ let elements: Record<string, ReturnType<typeof fakeElement>>;
 beforeEach(() => {
   elements = {
     'objective-panel': fakeElement(), 'objective-core': fakeElement(), 'objective-target': fakeElement(),
+    'objective-pad': fakeElement(),
   };
   vi.stubGlobal('document', {
     getElementById: (id: string) => elements[id] ?? null,
@@ -76,7 +80,7 @@ function staged(...defs: ObjectiveDef[]) {
     new THREE.Scene(), anyMethods<SynthAudio>(), anyMethods<MovementEffects>(), toast,
   );
   const portal = createPortal();
-  stage.load(defs);
+  stage.load(defs, createOBBBlocks(Array.from({ length: 8 }, () => ({ pos: [0, -9, 0], size: [2, 1, 2] }))));
   stage.attachPortal(portal);
   const texts = () => toast.mock.calls.map((call) => call[0]);
   return { stage, portal, texts };
@@ -97,22 +101,22 @@ describe('task 18 comp. 6 e 13: portal trancado', () => {
   it('recusa com objetivo por cumprir e aceita depois', () => {
     const { stage } = staged(CORE, TARGET);
     takeCore(stage);
-    const before = stage.tryPortal(true);
+    const before = stage.tryPortal(true, true);
 
     shootTarget(stage);
-    stage.tryPortal(false);
+    stage.tryPortal(false, true);
 
-    expect([before, stage.tryPortal(true)]).toEqual([false, true]);
+    expect([before, stage.tryPortal(true, true)]).toEqual([false, true]);
   });
 
   it('avisa uma vez por entrada, e de novo ao sair e entrar', () => {
     const { stage, texts } = staged(CORE);
 
-    stage.tryPortal(true);
-    stage.tryPortal(true);
+    stage.tryPortal(true, true);
+    stage.tryPortal(true, true);
     expect(texts()).toEqual([NO_CORE]);
-    stage.tryPortal(false);
-    stage.tryPortal(true);
+    stage.tryPortal(false, true);
+    stage.tryPortal(true, true);
 
     expect(texts()).toEqual([NO_CORE, NO_CORE]);
   });
@@ -120,7 +124,7 @@ describe('task 18 comp. 6 e 13: portal trancado', () => {
   it('fora do portal não avisa', () => {
     const { stage, texts } = staged(CORE);
 
-    stage.tryPortal(false);
+    stage.tryPortal(false, true);
 
     expect(texts()).toEqual([]);
   });
@@ -134,10 +138,10 @@ describe('task 18 comp. 6 e 13: portal trancado', () => {
     const run = new ObjectiveRun();
     run.load(defs);
 
-    stage.tryPortal(true);
+    stage.tryPortal(true, true);
 
     expect(texts()).toEqual([message]);
-    expect(formatLockedPortal(run)).toBe(message);
+    expect(formatLockedPortal(run, true)).toBe(message);
   });
 });
 
@@ -187,7 +191,7 @@ describe('task 18 comp. 12: visual do portal', () => {
 
     expect(visibleParts(portal)).toEqual(LOCKED);
     expect(stage.targets.length).toBe(1);
-    expect(stage.tryPortal(true)).toBe(false);
+    expect(stage.tryPortal(true, true)).toBe(false);
   });
 
   it('um portal novo ligado com objetivo por cumprir já nasce trancado', () => {
@@ -206,13 +210,13 @@ describe('task 18 comp. 12: visual do portal', () => {
     const { stage, texts } = staged(CORE, TARGET);
     first(stage);
     idle(stage);
-    expect(texts()).toEqual([]);
+    expect(texts()).not.toContain('PORTAL ABERTO');
 
     second(stage);
     idle(stage);
     idle(stage);
 
-    expect(texts()).toEqual(['PORTAL ABERTO']);
+    expect(texts().slice(1)).toEqual(['PORTAL ABERTO']);
   });
 });
 
@@ -222,7 +226,7 @@ describe('task 18 nunca: sem objetivos (Contest, Speed e Multiplayer)', () => {
 
     idle(stage);
 
-    expect(stage.tryPortal(true)).toBe(true);
+    expect(stage.tryPortal(true, true)).toBe(true);
     expect(visibleParts(portal)).toEqual(OPEN);
     expect(stage.targets.length).toBe(0);
     expect(texts()).toEqual([]);
@@ -290,5 +294,154 @@ describe('task 18 comp. 15: HUD', () => {
     showObjectiveHud(run);
 
     expect(writes()).toEqual(before);
+  });
+});
+
+describe('task 22 comp. 4: aviso ao cumprir', () => {
+  const takeCoreAt = (stage: Stage, x: number) => stage.update(at(x, 0, 1), at(x, 0, -1), 0);
+
+  it('núcleos: conta 1/3 e 2/3 e, no último, PORTAL ABERTO', () => {
+    const { stage, texts } = staged(...cores(3));
+
+    takeCoreAt(stage, 0);
+    takeCoreAt(stage, 20);
+    takeCoreAt(stage, 40);
+
+    expect(texts()).toEqual(['NÚCLEO 1/3', 'NÚCLEO 2/3', 'PORTAL ABERTO']);
+  });
+
+  it('alvo: ALVO 1/2', () => {
+    const { stage, texts } = staged(TARGET, { kind: 'target', pos: [-10, 5, -30] });
+
+    shootTarget(stage);
+
+    expect(texts()).toEqual(['ALVO 1/2']);
+  });
+
+  it('marco: MARCO 1/2 e depois PORTAL ABERTO; repetir o toque não avisa', () => {
+    const { stage, portal, texts } = staged(pad(2), pad(5));
+
+    stage.touchBlock(2);
+    stage.touchBlock(2);
+    expect(visibleParts(portal)).toEqual(LOCKED);
+    stage.touchBlock(5);
+
+    expect(texts()).toEqual(['MARCO 1/2', 'PORTAL ABERTO']);
+    expect(visibleParts(portal)).toEqual(OPEN);
+    expect(stage.tryPortal(true, true)).toBe(true);
+  });
+});
+
+describe('task 22 comp. 4: portal trancado com vários objetivos', () => {
+  it.each([
+    ['plural e singular', [...cores(2), pad(1)], /^PORTAL TRANCADO · FALTAM 2 NÚCLEOS E 1 MARCO$/],
+    ['um só marco', [pad(1)], /^PORTAL TRANCADO · FALTA 1 MARCO$/],
+    ['dois marcos', [pad(1), pad(2)], /^PORTAL TRANCADO · FALTAM 2 MARCOS$/],
+    ['dois alvos', [TARGET, TARGET], /^PORTAL TRANCADO · FALTAM 2 ALVOS$/],
+    ['os três tipos', [...cores(2), TARGET, pad(1)], /^PORTAL TRANCADO · FALTAM 2 NÚCLEOS(,| E) 1 ALVO E 1 MARCO$/],
+  ])('%s', (_case, defs, message) => {
+    const { stage, texts } = staged(...defs);
+
+    stage.tryPortal(true, false);
+
+    expect(texts()[0]).toMatch(message);
+  });
+
+  it('conta só o que ainda falta', () => {
+    const { stage, texts } = staged(...cores(2), pad(1));
+    takeCore(stage);
+
+    stage.tryPortal(true, false);
+
+    expect(texts().at(-1)).toBe('PORTAL TRANCADO · FALTAM 1 NÚCLEO E 1 MARCO');
+  });
+
+  it('onde R recomeça a fase, o aviso termina com R RECOMEÇA', () => {
+    const { stage, texts } = staged(...cores(2), pad(1));
+
+    stage.tryPortal(true, true);
+
+    expect(texts()).toEqual(['PORTAL TRANCADO · FALTAM 2 NÚCLEOS E 1 MARCO · R RECOMEÇA']);
+  });
+});
+
+describe('task 22 comp. 3 e 6: tiro e vários alvos', () => {
+  const two: ObjectiveDef[] = [TARGET, { kind: 'target', pos: [-10, 5, -30] }];
+
+  it('um tiro derruba dois só se acertar os dois', () => {
+    const { stage } = staged(...two);
+    const [first, second] = stage.targets.map((target) => target.id);
+
+    stage.handleShot([hit(first, 20), hit(second, 20)]);
+
+    expect(stage.targets.length).toBe(0);
+  });
+
+  it('acerto em rival não cumpre alvo nem avisa', () => {
+    const { stage, texts } = staged(...two);
+
+    expect(stage.handleShot([hit('peer-abc', 20)])).toBe(false);
+
+    expect(stage.targets.length).toBe(2);
+    expect(texts()).toEqual([]);
+  });
+});
+
+describe('task 22 comp. 7: HUD dos três contadores', () => {
+  it('mostra NÚCLEO, ALVO e MARCO, e done no marco cumprido', () => {
+    const run = new ObjectiveRun();
+    run.load([...cores(2), TARGET, pad(3)]);
+    run.touchBlock(3);
+
+    showObjectiveHud(run);
+
+    const shown = ['core', 'target', 'pad'].map((kind) => {
+      const element = elements[`objective-${kind}`];
+      return [element.textContent, element.classList.contains('hidden'), element.classList.contains('done')];
+    });
+    expect(shown).toEqual([['NÚCLEO 0/2', false, false], ['ALVO 0/1', false, false], ['MARCO 1/1', false, true]]);
+  });
+
+  it('só marco: o painel aparece e os outros contadores somem', () => {
+    const run = new ObjectiveRun();
+    run.load([pad(3)]);
+
+    showObjectiveHud(run);
+
+    const hidden = ['objective-panel', 'objective-core', 'objective-target'].map((id) => elements[id].classList.contains('hidden'));
+    expect(hidden).toEqual([false, true, true]);
+  });
+});
+
+describe('task 22 comp. 6: rivais e alvos na mesma lista de tiro', () => {
+  const rivals = () => [{ id: 'peer-abc', pos: at(1, 2, 3) }];
+
+  it('junta os dois sem misturar os ids e devolve o mesmo array entre chamadas', () => {
+    const { stage } = staged(TARGET);
+    const peers = rivals();
+
+    const first = stage.joinTargets(peers);
+    const second = stage.joinTargets(peers);
+
+    expect(second).toBe(first);
+    expect(second.map((target) => target.id)).toEqual(['peer-abc', stage.targets[0].id]);
+  });
+
+  it('o alvo derrubado sai da lista junta', () => {
+    const { stage } = staged(TARGET, { kind: 'target', pos: [-10, 5, -30] });
+    const peers = rivals();
+    stage.joinTargets(peers);
+
+    shootTarget(stage);
+
+    expect(stage.joinTargets(peers).map((target) => target.id)).toEqual(['peer-abc', stage.targets[0].id]);
+  });
+
+  it('isObjectiveId reconhece os alvos e não os rivais', () => {
+    const { stage } = staged(TARGET);
+
+    const flags = stage.joinTargets(rivals()).map((target) => isObjectiveId(target.id));
+
+    expect(flags).toEqual([false, true]);
   });
 });

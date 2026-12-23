@@ -11,7 +11,8 @@ const ARROW_HEIGHT = 5;
 const CHECKPOINT_FRACTIONS = [1 / 3, 2 / 3];
 const CHECKPOINT_HEIGHT = 2.6;
 
-const mainRoute = (blocks: BlockDef[]): BlockDef[] => blocks.filter((block) => !block.isShortcut);
+const mainRoute = (blocks: BlockDef[]): BlockDef[] => 
+  blocks.filter((block) => !block.isShortcut && block.kind !== 'hazard');
 
 export function computeRouteArrows(blocks: BlockDef[]): RouteArrow[] {
   const route = mainRoute(blocks);

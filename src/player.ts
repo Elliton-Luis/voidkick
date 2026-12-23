@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { pushBodyOutOfBlock } from './blockReturn';
+import { touchBlock } from './blockTraits';
 import { getBlockVelocityAtPoint, testSphereOBB, updateOBBBlocksMotion } from './physics';
 import { GameMode, OBBBlock } from './types';
 
@@ -6,6 +8,8 @@ export interface PlayerCallbacks {
   onJump: (isWallJump: boolean, normal: THREE.Vector3) => void;
   onSurfaceTouch: (isNewTouch: boolean, normal: THREE.Vector3, block: OBBBlock) => void;
   onSlideBoost: () => void;
+  /** Cada bloco sólido encostado no quadro, não só o que serve de apoio. */
+  onBlockContact?: (block: OBBBlock) => void;
 }
 
 // Tuned for vast low-gravity void leaps & moving platform momentum (without cross-map flying exploits)
@@ -35,6 +39,9 @@ const JET_FALL_KEPT = 0.5;
 const JET_LIFT_STEERING = 2;
 const JET_LIFT_ONLY = 5;
 
+/** Velocidade máxima de quem é empurrado por um bloco que voltou. */
+const RETURN_MAX_SPEED = 12;
+
 export const PLAYER_RADIUS = 0.42;
 export const CONTACT_MARGIN = 0.09;
 export const PLAYER_FOOT_OFFSET = 0.48;
@@ -55,6 +62,9 @@ export class PlayerController {
   public isFloorLike = false;
   public contactNormal = new THREE.Vector3(0, 1, 0);
   public lastTouchedBlockId = -1;
+  public hasTouchedHazard = false;
+  private absentBlocks = new Set<OBBBlock>();
+  private contactedBlocks: OBBBlock[] = [];
 
   /** World velocity of the block surface at the contact point */
   public surfaceVelocity = new THREE.Vector3();
@@ -130,6 +140,8 @@ export class PlayerController {
     this.eyeOffsetCurrent = 0.66;
     this.hasMovedOrShot = false;
     this.lastTouchedBlockId = -1;
+    this.hasTouchedHazard = false;
+    this.absentBlocks.clear();
   }
 
   public queueJump(): void {
@@ -333,36 +345,51 @@ export class PlayerController {
         ? blocks[this.ridingBlockId] ?? null
         : null;
 
+    let carrier = ridingBlock?.motion && ridingBlock.isSolid ? ridingBlock : null;
+    this.hasTouchedHazard = false;
+    this.contactedBlocks.length = 0;
+    let isPushedOut = false;
+
     // Extract player velocity RELATIVE to ridden platform before substeps so platform carry + relVel don't double-count!
-    if (ridingBlock && ridingBlock.motion) {
+    if (carrier) {
       this.vel.sub(this.surfaceVelocity);
     }
 
     for (let step = 0; step < substeps; step++) {
       // 1. Capture player anchor in ridden block's local space BEFORE moving the block
-      if (ridingBlock && ridingBlock.motion) {
-        this._localAnchor
-          .subVectors(this.pos, ridingBlock.pos)
-          .applyQuaternion(ridingBlock.invQuat);
+      if (carrier) {
+        this._localAnchor.subVectors(this.pos, carrier.pos).applyQuaternion(carrier.invQuat);
         this._oldForwardLocal
           .set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw))
-          .applyQuaternion(ridingBlock.invQuat);
+          .applyQuaternion(carrier.invQuat);
       }
 
       // 2. Advance all moving & spinning platforms to subTime
       const subTime = stageTimeStart + (step + 1) * subDt;
       updateOBBBlocksMotion(blocks, subTime);
 
+      // Apoio que sumiu solta o jogador com a velocidade de mundo que ele tinha.
+      if (carrier && !carrier.isSolid) {
+        this.vel.add(this.surfaceVelocity);
+        carrier = null;
+      }
+      // O apoio escolhido sumiu: a colisão deste subpasso escolhe de novo entre os sólidos.
+      if (touchedBlock && !touchedBlock.isSolid) {
+        touchedBlock = null;
+        bestNormalY = -2;
+        frameTouched = false;
+      }
+
       // 3. Carry player atomically with ridden block's translation & yaw spin!
-      if (ridingBlock && ridingBlock.motion) {
+      if (carrier) {
         this._newWorldAnchor
           .copy(this._localAnchor)
-          .applyQuaternion(ridingBlock.quat)
-          .add(ridingBlock.pos);
+          .applyQuaternion(carrier.quat)
+          .add(carrier.pos);
         this.pos.copy(this._newWorldAnchor);
 
-        if (ridingBlock.motion.spinDeg && ridingBlock.motion.spinDeg[1] !== 0) {
-          this._newForwardWorld.copy(this._oldForwardLocal).applyQuaternion(ridingBlock.quat);
+        if (carrier.motion!.spinDeg && carrier.motion!.spinDeg[1] !== 0) {
+          this._newForwardWorld.copy(this._oldForwardLocal).applyQuaternion(carrier.quat);
           this.yaw = Math.atan2(-this._newForwardWorld.x, -this._newForwardWorld.z);
         }
       }
@@ -385,7 +412,14 @@ export class PlayerController {
       // 6. Solve OBB collisions
       for (let iter = 0; iter < 2; iter++) {
         for (const block of blocks) {
-          const isCurrentCarrier = ridingBlock !== null && ridingBlock.motion && block.id === ridingBlock.id;
+          const isCurrentCarrier = carrier !== null && block.id === carrier.id;
+          if (!block.isSolid) {
+            this.absentBlocks.add(block);
+            continue;
+          }
+          if (this.absentBlocks.delete(block) && block.kind !== 'hazard') {
+            isPushedOut = this.leaveReturnedBlock(block, sphereOffsets, carrier) || isPushedOut;
+          }
 
           for (let s = 0; s < sphereOffsets.length; s++) {
             this._spherePos.set(this.pos.x, this.pos.y + sphereOffsets[s], this.pos.z);
@@ -399,6 +433,12 @@ export class PlayerController {
             );
 
             if (pen === null) continue;
+            if (block.kind === 'hazard') {
+              this.hasTouchedHazard = true;
+              continue;
+            }
+            touchBlock(block, subTime);
+            if (!this.contactedBlocks.includes(block)) this.contactedBlocks.push(block);
 
             getBlockVelocityAtPoint(block, this._closestPt, this._blockPtVel);
 
@@ -413,7 +453,7 @@ export class PlayerController {
               } else {
                 // Compare world velocity against this block's point velocity
                 const worldVel =
-                  ridingBlock && ridingBlock.motion
+                  carrier
                     ? this._relVel.copy(this.vel).add(this.surfaceVelocity)
                     : this._relVel.copy(this.vel);
                 worldVel.sub(this._blockPtVel);
@@ -439,13 +479,16 @@ export class PlayerController {
     }
 
     // Restore `this.vel` back to full WORLD velocity using updated carrier surface velocity!
-    if (ridingBlock && ridingBlock.motion) {
+    if (carrier) {
       const latestCarrierVel =
-        touchedBlock && touchedBlock.id === ridingBlock.id
+        touchedBlock && touchedBlock.id === carrier.id
           ? bestSurfVel
-          : getBlockVelocityAtPoint(ridingBlock, this.pos, this._blockPtVel);
+          : getBlockVelocityAtPoint(carrier, this.pos, this._blockPtVel);
       this.vel.add(latestCarrierVel);
     }
+    // O teto vale sobre a velocidade no mundo, já com a carona.
+    if (isPushedOut) this.vel.clampLength(0, RETURN_MAX_SPEED);
+    for (const block of this.contactedBlocks) callbacks.onBlockContact?.(block);
 
     const isNewTouch =
       frameTouched &&
@@ -502,6 +545,21 @@ export class PlayerController {
       targetRoll,
       1 - Math.exp(-12 * clampedDt)
     );
+  }
+
+  /** Com carona, `vel` é relativa: a direção de entrada se mede no mundo. */
+  private leaveReturnedBlock(
+    block: OBBBlock,
+    sphereOffsets: number[],
+    carrier: OBBBlock | null
+  ): boolean {
+    const exit = pushBodyOutOfBlock(this.pos, sphereOffsets, PLAYER_RADIUS, block);
+    if (!exit) return false;
+    this._relVel.copy(this.vel);
+    if (carrier) this._relVel.add(this.surfaceVelocity);
+    const inward = this._relVel.dot(exit);
+    if (inward < 0) this.vel.addScaledVector(exit, -inward);
+    return true;
   }
 
   private applyFloorMovement(dt: number): void {

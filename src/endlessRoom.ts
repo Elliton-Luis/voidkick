@@ -1,6 +1,8 @@
 import { measureSpan } from './endlessExtents';
+import { placeHazards } from './endlessHazards';
 import { measureRouteGaps, placeObjectives } from './endlessObjectives';
 import { buildShape, pickBetween, roundToCentimeters, SHAPE_UNLOCK_ROOM, ShapeId } from './endlessShapes';
+import { assignTraits } from './endlessTraits';
 import { createSeededRandom, mixSeed, RandomSource } from './seededRandom';
 import { BlockDef, LevelDef } from './types';
 
@@ -49,7 +51,7 @@ function placeAfter(
   random: RandomSource
 ): BlockDef[] {
   const { difficulty, risePerHop } = layout;
-  const gap = pickBetween(random, 14 + 14 * difficulty + ROUNDING_SLACK, 20 + 20 * difficulty - ROUNDING_SLACK);
+  const gap = pickBetween(random, 18 + 18 * difficulty + ROUNDING_SLACK, 26 + 24 * difficulty - ROUNDING_SLACK);
   const margin = 0.2 + 0.3 * difficulty;
   const sideLimit = margin * SIDE_MARGIN_METERS - ROUNDING_SLACK;
   const upLimit = margin * HEIGHT_MARGIN_METERS - ROUNDING_SLACK;
@@ -107,7 +109,13 @@ export function generateEndlessRoom(runSeed: number, roomNumber: number): Endles
   const risePerHop = pickBetween(random, 1 + 2 * difficulty, 3 + 3 * difficulty);
   const shapes = pickShapes(random, roomNumber, hopCount);
   const groups = buildRoute(shapes, { difficulty, risePerHop }, random);
-  const objectives = placeObjectives(runSeed, roomNumber, measureRouteGaps(groups));
-  const level = { ...describeLevel(roomNumber, groups.flat()), objectives };
+  const gaps = measureRouteGaps(groups);
+  const route = assignTraits(runSeed, roomNumber, difficulty, groups.flat());
+  const objectives = placeObjectives(runSeed, roomNumber, gaps, route);
+  const hazards = placeHazards(runSeed, roomNumber, gaps, objectives);
+  const described = describeLevel(roomNumber, route);
+  // As barreiras entram antes da chegada, que continua a ser o último bloco.
+  const blocks = [...route.slice(0, -1), ...hazards, route[route.length - 1]];
+  const level = { ...described, blocks, objectives };
   return { level, hopCount, shapes };
 }

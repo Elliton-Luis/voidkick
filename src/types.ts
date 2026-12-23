@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type BlockKind = 'start' | 'normal' | 'angled' | 'wall' | 'moving' | 'goal';
+export type BlockKind = 'start' | 'normal' | 'angled' | 'wall' | 'moving' | 'goal' | 'hazard';
 
 export interface BlockMotionDef {
   offset?: [number, number, number];
@@ -9,12 +9,18 @@ export interface BlockMotionDef {
   spinDeg?: [number, number, number];
 }
 
+export type BlockTrait =
+  | { type: 'blink'; solidSec: number; goneSec: number; phaseSec?: number }
+  | { type: 'shrink'; minScale: number; period: number; phaseDeg?: number }
+  | { type: 'crumble'; holdSec: number; goneSec: number };
+
 export interface BlockDef {
   pos: [number, number, number];
   size: [number, number, number];
   rot?: [number, number, number];
   kind?: BlockKind;
   motion?: BlockMotionDef;
+  trait?: BlockTrait;
   /** Fora da rota principal: não recebe setas nem marcos. */
   isShortcut?: boolean;
 }
@@ -33,15 +39,23 @@ export interface OBBBlock {
   motion?: BlockMotionDef;
   linearVel: THREE.Vector3;
   angularVel: THREE.Vector3;
+  trait?: BlockTrait;
+  isSolid: boolean;
+  /** Escala atual em X e Z. */
+  scale: number;
+  touchedAt: number | null;
+  baseSize: THREE.Vector3;
 }
 
-export type ObjectiveKind = 'core' | 'target';
+export type ObjectiveKind = 'core' | 'target' | 'pad';
 
 export interface ObjectiveDef {
   kind: ObjectiveKind;
   pos: [number, number, number];
   /** Vaivém em X. */
   sway?: { distance: number; period: number };
+  /** Só no `pad`: índice em `LevelDef.blocks`. `pos` é o centro do bloco. */
+  blockIndex?: number;
 }
 
 export interface LevelDef {

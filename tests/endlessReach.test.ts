@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import { measureSpan } from '../src/endlessExtents';
 import { generateEndlessRoom } from '../src/endlessRoom';
 import { createOBBBlocks, updateOBBBlocksMotion } from '../src/physics';
 import { PlayerController } from '../src/player';
@@ -16,6 +17,11 @@ const SHOT_DELAYS = [0.9, 0.05, 0.45];
 const LEADS = [0, 1.5];
 const WEAPONS = ['revolver', 'sniper'] as const;
 const MAX_SECONDS = 3.5;
+// Desvio de barreira: o primeiro tiro sai para o lado e o segundo, da outra arma, volta ao destino.
+const DETOUR_YAWS = [-20, 20, -35, 35, 0];
+const DETOUR_WAITS = [0.6, 1.1];
+const RETURN_ELEVATIONS = [20, -10, 45];
+const RETURN_YAWS = [0, 15, -15];
 
 interface Attempt {
   from: number;
@@ -25,9 +31,11 @@ interface Attempt {
   delay: number;
   lead: number;
   weapon: (typeof WEAPONS)[number];
+  yawOffset?: number;
+  second?: { wait: number; elevation: number; yawOffset: number };
 }
 
-/** Pula da borda do bloco de origem, atira uma vez e diz se tocou o destino (ou alem dele). */
+/** Pula da borda do bloco de origem, atira e diz se tocou o destino (ou alem dele). */
 function lands(blocks: OBBBlock[], floorY: number, a: Attempt): boolean {
   let landed = false;
   let left = false;
@@ -35,7 +43,7 @@ function lands(blocks: OBBBlock[], floorY: number, a: Attempt): boolean {
     onJump: () => {},
     onSlideBoost: () => {},
     onSurfaceTouch: (_new: boolean, _normal: THREE.Vector3, block: OBBBlock) => {
-      if (left && block.id >= a.firstTarget) landed = true;
+      if (left && block.kind !== 'hazard' && block.id >= a.firstTarget) landed = true;
     },
   };
   updateOBBBlocksMotion(blocks, a.startTime);
@@ -70,14 +78,18 @@ function lands(blocks: OBBBlock[], floorY: number, a: Attempt): boolean {
   step();
   left = true;
 
-  const spec = WEAPON_SPECS[a.weapon];
+  const shots = [{ at: a.delay, elevation: a.elevation, yawOffset: a.yawOffset ?? 0, weapon: a.weapon }];
+  if (a.second) {
+    const other = a.weapon === 'revolver' ? 'sniper' : 'revolver';
+    shots.push({ ...a.second, at: a.delay + a.second.wait, weapon: other });
+  }
   let flight = 0;
-  let fired = false;
-  while (flight < MAX_SECONDS && !landed && (player.vel.y > 0 || player.pos.y > floorY)) {
-    if (!fired && flight >= a.delay) {
-      fired = true;
-      player.yaw = aimAt();
-      const elevation = a.elevation * DEG;
+  while (flight < MAX_SECONDS && !landed && !player.hasTouchedHazard && (player.vel.y > 0 || player.pos.y > floorY)) {
+    if (shots.length && flight >= shots[0].at) {
+      const shot = shots.shift()!;
+      const spec = WEAPON_SPECS[shot.weapon];
+      player.yaw = aimAt() + shot.yawOffset * DEG;
+      const elevation = shot.elevation * DEG;
       // O coice empurra para o lado contrario da mira.
       const aim = new THREE.Vector3(
         Math.sin(player.yaw) * Math.cos(elevation),
@@ -89,36 +101,53 @@ function lands(blocks: OBBBlock[], floorY: number, a: Attempt): boolean {
     step();
     flight += DT;
   }
-  return landed;
+  // Tocar em barreira vale como cair.
+  return landed && !player.hasTouchedHazard;
 }
 
 /** Altura abaixo da qual, caindo, o jogador nao toca mais o destino nem o que vem depois. */
 function floorOf(blocks: OBBBlock[], firstTarget: number): number {
   const lows = blocks
     .slice(firstTarget)
+    .filter((b) => b.kind !== 'hazard')
     .map((b) => b.basePos.y - Math.abs(b.motion?.offset?.[1] ?? 0) - b.boundingRadius);
   return Math.min(...lows) - 2;
 }
 
-function crosses(blocks: OBBBlock[], from: number, firstTarget: number): boolean {
+function crosses(blocks: OBBBlock[], from: number, firstTarget: number, hasBarrier: boolean): boolean {
   const floorY = floorOf(blocks, firstTarget);
   // Com origem e destino parados, outro momento de saida ou outra antecipacao repete a tentativa.
-  const moves = Boolean(blocks[from].motion || blocks[firstTarget].motion);
+  const moves = [blocks[from], blocks[firstTarget]].some((b) => b.motion || b.trait);
   const startTimes = moves ? START_TIMES : [0];
   const leads = blocks[firstTarget].motion ? LEADS : [0];
+  const attempts: Attempt[] = [];
   for (const weapon of WEAPONS)
     for (const startTime of startTimes)
       for (const lead of leads)
         for (const elevation of ELEVATIONS)
-          for (const delay of SHOT_DELAYS) {
-            if (lands(blocks, floorY, { from, firstTarget, startTime, elevation, delay, lead, weapon })) return true;
-          }
-  return false;
+          for (const delay of SHOT_DELAYS) attempts.push({ from, firstTarget, startTime, elevation, delay, lead, weapon });
+  if (attempts.some((attempt) => lands(blocks, floorY, attempt))) return true;
+  // Sem barreira neste vão, um tiro tem de bastar.
+  if (!hasBarrier) return false;
+  return attempts.some((attempt) =>
+    DETOUR_YAWS.some((yawOffset) =>
+      DETOUR_WAITS.some((wait) =>
+        RETURN_ELEVATIONS.some((elevation) =>
+          RETURN_YAWS.some((back) =>
+            lands(blocks, floorY, { ...attempt, yawOffset, second: { wait, elevation, yawOffset: back } }),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 function failedGaps(seed: number, roomNumber: number): string[] {
   const { level, shapes } = generateEndlessRoom(seed, roomNumber);
-  const blocks = createOBBBlocks(level.blocks);
+  // As barreiras vão para o fim: os índices da rota ficam seguidos e a chegada é o último deles.
+  const route = level.blocks.filter((b) => b.kind !== 'hazard');
+  const barriers = level.blocks.filter((b) => b.kind === 'hazard');
+  const blocks = createOBBBlocks([...route, ...barriers]);
   // Primeiro indice de cada trecho: inicio, formatos, chegada.
   const names = ['start', ...shapes, 'goal'];
   const firsts = [0];
@@ -129,18 +158,25 @@ function failedGaps(seed: number, roomNumber: number): string[] {
   }
   firsts.push(next);
 
+  /** A barreira está no vão: o centro dela fica entre os dois trechos, no eixo Z. */
+  const isBlocked = (i: number): boolean => {
+    const nearZ = measureSpan(route.slice(firsts[i - 1], firsts[i]), 2).min;
+    const farZ = measureSpan(route.slice(firsts[i], firsts[i + 1] ?? route.length), 2).max;
+    return barriers.some((b) => b.pos[2] < nearZ && b.pos[2] > farZ);
+  };
+
   const failed: string[] = [];
   for (let i = 1; i < firsts.length; i++) {
-    if (!crosses(blocks, firsts[i] - 1, firsts[i])) {
+    if (!crosses(blocks, firsts[i] - 1, firsts[i], isBlocked(i))) {
       failed.push(`seed ${seed} sala ${roomNumber} vao ${i} (${names[i - 1]} -> ${names[i]})`);
     }
   }
   return failed;
 }
 
-describe('task 11: cada vao e vencido com pulo e coice de uma arma', () => {
+describe('task 11: cada vao e vencido com pulo e coice; o desvio de barreira usa dois tiros', () => {
   // Tempo limite largo: um vao impossivel reprova com o nome dele, e nao por tempo.
   it.each([1, 8, 21, 60])('sala %i', (roomNumber) => {
     expect([1, 2].flatMap((seed) => failedGaps(seed, roomNumber))).toEqual([]);
-  }, 30_000);
+  }, 90_000);
 });

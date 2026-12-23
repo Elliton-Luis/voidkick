@@ -5,8 +5,8 @@ import {
   ENDLESS_START_SECONDS, EndlessRun, OBJECTIVE_BONUS_SECONDS,
 } from '../src/endlessRun';
 
-const KEY = 'voidkick_endless_best_v3';
-const OLD_KEYS = ['voidkick_endless_best_v2', 'voidkick_endless_best'];
+const KEY = 'voidkick_endless_best_v4';
+const OLD_KEYS = ['voidkick_endless_best_v3', 'voidkick_endless_best_v2', 'voidkick_endless_best'];
 const SEED = 777;
 
 function memoryStorage(saved?: string) {
@@ -91,10 +91,11 @@ describe('task 12 comp. 2 e 5: vencer a sala', () => {
 
     const result = run.clearRoom();
 
-    expect(result.bonus).toBeCloseTo(20, 10);
+    // 20 s da sala e 2 s do único objetivo da sala 1.
+    expect(result.bonus).toBeCloseTo(22, 10);
     expect(result.room).toEqual(generateEndlessRoom(SEED, 2));
     expect(run.room).toEqual(result.room);
-    expect(run.timeLeft).toBeCloseTo(80, 10);
+    expect(run.timeLeft).toBeCloseTo(82, 10);
     expect(run.roomsCleared).toBe(1);
   });
 
@@ -107,7 +108,7 @@ describe('task 12 comp. 2 e 5: vencer a sala', () => {
     const { bonus } = run.clearRoom();
 
     expect(run.timeLeft).toBe(90);
-    expect(bonus).toBeCloseTo(10.3, 10);
+    expect(bonus).toBeCloseTo(8.3, 10);
   });
 
   it('fillBuffer gera uma sala por chamada, ate 5', () => {
@@ -174,7 +175,7 @@ describe('task 12 comp. 3: relogio', () => {
 
     run.tick(5);
 
-    expect(run.timeLeft).toBeCloseTo(65, 10);
+    expect(run.timeLeft).toBeCloseTo(67, 10);
   });
 
   it('task 15 comp. 8: o tempo pode acabar na sala nova, antes de qualquer startClock nela', () => {
@@ -192,7 +193,7 @@ describe('task 12 comp. 3: relogio', () => {
 
     run.tick(5);
 
-    expect(run.timeLeft).toBeCloseTo(80, 10);
+    expect(run.timeLeft).toBeCloseTo(82, 10);
   });
 
   it('nunca fica negativo', () => {
@@ -262,7 +263,7 @@ describe('task 12 comp. 6: recorde', () => {
 });
 
 describe('task 15: o recorde recomeca na chave nova', () => {
-  it.each(OLD_KEYS)('task 18 comp. 11: %s e ignorada e fica onde esta', (oldKey) => {
+  it.each(OLD_KEYS)('task 23 comp. 11: %s e ignorada e fica onde esta', (oldKey) => {
     const storage = memoryStorage();
     storage.values.set(oldKey, '40');
 
@@ -355,7 +356,7 @@ describe('task 12 comp. 24: finish', () => {
   });
 });
 
-describe('task 18 comp. 10: bonus dos objetivos', () => {
+describe('task 23 comp. 11: bonus dos objetivos', () => {
   /** Vence salas ate a sala pedida e deixa 1 s no relogio, longe do teto. */
   function atRoom(number: number) {
     const run = cleared(started(), number - 1);
@@ -364,29 +365,21 @@ describe('task 18 comp. 10: bonus dos objetivos', () => {
     return run;
   }
 
-  it('cada objetivo vale 3 s', () => {
-    expect(OBJECTIVE_BONUS_SECONDS).toBe(3);
+  it('cada objetivo vale 2 s', () => {
+    expect(OBJECTIVE_BONUS_SECONDS).toBe(2);
   });
 
-  it('sala sem objetivo soma so o bonus de antes', () => {
-    expect(atRoom(3).clearRoom().bonus).toBeCloseTo(computeRoomBonus(3, 4), 10);
-  });
-
-  it('sala com um objetivo soma 3 s', () => {
-    const run = atRoom(4);
+  it.each([
+    [1, 1],
+    [3, 2],
+    [7, 3],
+    [20, 5],
+  ])('a sala %i soma o bônus dela e mais 2 s por cada um dos %i objetivos', (number, count) => {
+    const run = atRoom(number);
     const { hopCount, level } = run.room;
 
-    expect(level.objectives?.length).toBe(1);
-    expect(run.clearRoom().bonus).toBeCloseTo(computeRoomBonus(4, hopCount) + 3, 10);
-  });
-
-  it('sala com dois objetivos soma 6 s', () => {
-    const number = Array.from({ length: 40 }, (_, i) => i + 12).find(
-      (n) => generateEndlessRoom(SEED, n).level.objectives?.length === 2,
-    )!;
-    const run = atRoom(number);
-
-    expect(run.clearRoom().bonus).toBeCloseTo(computeRoomBonus(number, generateEndlessRoom(SEED, number).hopCount) + 6, 10);
+    expect(level.objectives?.length).toBe(count);
+    expect(run.clearRoom().bonus).toBeCloseTo(computeRoomBonus(number, hopCount) + 2 * count, 10);
   });
 
   it('o teto de 90 s vale com o bonus do objetivo', () => {

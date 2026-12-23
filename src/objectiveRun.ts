@@ -3,26 +3,33 @@ import { ObjectiveDef, ObjectiveKind, RemotePlayerTarget } from './types';
 
 export const TARGET_MAX_DISTANCE = 45;
 const CORE_PICKUP_RADIUS = 2.6;
-const TARGET_SCALE = 1.6;
+export const TARGET_SCALE = 1.6;
+const OBJECTIVE_ID_PREFIX = 'objective-';
 
-interface Objective {
-  def: ObjectiveDef;
-  id: string;
-  pos: THREE.Vector3;
+export interface ObjectiveState {
+  readonly def: ObjectiveDef;
+  readonly id: string;
+  readonly pos: THREE.Vector3;
   isDone: boolean;
 }
 
-/** Estado dos objetivos da sala: o que falta, onde está cada alvo e o que o jogador cumpriu. */
+/** Separa os alvos dos rivais na lista única que o tiro recebe. */
+export function isObjectiveId(targetId: string): boolean {
+  return targetId.startsWith(OBJECTIVE_ID_PREFIX);
+}
+
+/** Estado dos objetivos da fase: o que falta, onde está cada um e o que o jogador cumpriu. */
 export class ObjectiveRun {
-  private objectives: Objective[] = [];
+  private objectives: ObjectiveState[] = [];
   private aliveTargets: RemotePlayerTarget[] = [];
   private segment = new THREE.Vector3();
   private closest = new THREE.Vector3();
+  public readonly pickedCorePosition = new THREE.Vector3();
 
   public load(defs: ObjectiveDef[]): void {
     this.objectives = defs.map((def, index) => ({
       def,
-      id: `objective-${index}`,
+      id: `${OBJECTIVE_ID_PREFIX}${index}`,
       pos: new THREE.Vector3(),
       isDone: false,
     }));
@@ -41,13 +48,26 @@ export class ObjectiveRun {
     let hasPickedCore = false;
     for (const objective of this.objectives) {
       if (objective.isDone) continue;
-      if (objective.def.kind === 'target') this.sway(objective, stageTime);
-      else if (this.isCrossed(objective.pos, from, to)) {
+      const { kind } = objective.def;
+      if (kind === 'target') this.sway(objective, stageTime);
+      else if (kind === 'core' && this.isCrossed(objective.pos, from, to)) {
         objective.isDone = true;
+        this.pickedCorePosition.copy(objective.pos);
         hasPickedCore = true;
       }
     }
     return hasPickedCore;
+  }
+
+  public touchBlock(blockIndex: number): boolean {
+    let hasReachedPad = false;
+    for (const objective of this.objectives) {
+      const { kind } = objective.def;
+      if (objective.isDone || kind !== 'pad' || objective.def.blockIndex !== blockIndex) continue;
+      objective.isDone = true;
+      hasReachedPad = true;
+    }
+    return hasReachedPad;
   }
 
   public hitTarget(targetId: string, distance: number): 'done' | 'far' | 'ignored' {
@@ -64,6 +84,11 @@ export class ObjectiveRun {
   /** Só os alvos vivos. O array muda apenas quando um objetivo muda. */
   public get targets(): RemotePlayerTarget[] {
     return this.aliveTargets;
+  }
+
+  /** Na ordem de `load`. */
+  public get states(): readonly ObjectiveState[] {
+    return this.objectives;
   }
 
   public get isComplete(): boolean {
@@ -87,7 +112,7 @@ export class ObjectiveRun {
       .map(({ id, pos }) => ({ id, pos, scale: TARGET_SCALE }));
   }
 
-  private sway(objective: Objective, stageTime: number): void {
+  private sway(objective: ObjectiveState, stageTime: number): void {
     const { pos, sway } = objective.def;
     if (!sway) return;
     const phase = (stageTime / sway.period) * Math.PI * 2;

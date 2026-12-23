@@ -13,17 +13,20 @@ import {
 import { GhostRun } from './ghostRun';
 import { JetpackStage } from './jetpackStage';
 import { isTextFieldFocused, setupSoundControls, ShowToast } from './soundControls';
-import { LevelMeshBuilder } from './levelMeshes';
+import { LevelMeshBuilder, LevelMeshes } from './levelMeshes';
 import { mergeChildMeshesByMaterial } from './mergeMeshes';
 import { LEVELS } from './levels';
 import { rankMedal } from './medals';
 import { MovementEffects } from './movementEffects';
 import { MpPlayerInfo, MultiplayerManager } from './multiplayer';
+import { isObjectiveId } from './objectiveRun';
 import { ObjectiveStage } from './objectiveStage';
 import { renderColorPicker } from './colorPicker';
 import { maskRoomCode } from './roomCodeMask';
 import { computeSpawnOffset } from './spawnGrid';
 import { createOBBBlocks, updateOBBBlocksMotion } from './physics';
+import { syncTraitBlockViews } from './traitBlockView';
+import { resetBlockTraits } from './blockTraits';
 import { PlayerStats } from './playerStats';
 import { PLAYER_FOOT_OFFSET, PLAYER_RADIUS, PlayerController } from './player';
 import { renderRosterChips, renderWinnerBoard } from './rosterView';
@@ -34,7 +37,7 @@ import { GameMode, LevelDef, OBBBlock, RemotePlayerTarget, ThemeMode, WeaponId }
 import { WeaponMenuPreviewer } from './weaponPreview';
 import { FireOutcome, WEAPON_ORDER, WEAPON_SPECS, WeaponSystem } from './weapons';
 
-const PB_STORAGE_PREFIX = 'void_recoil_pb_v3_';
+const PB_STORAGE_PREFIX = 'void_recoil_pb_v4_';
 const THEME_STORAGE_KEY = 'void_recoil_theme';
 const LOADOUT_STORAGE_KEY = 'void_recoil_loadout';
 const MODE_STORAGE_KEY = 'void_recoil_mode';
@@ -106,6 +109,7 @@ class VoidkickGame {
   private netStatus = { text: 'DESCONECTADO', roomCode: '' };
   private obbBlocks: OBBBlock[] = [];
   private movingMeshes = new Map<number, THREE.Mesh>();
+  private levelMeshes!: LevelMeshes;
   private levelMeshBuilder = new LevelMeshBuilder();
   private levelGroup = new THREE.Group();
   private voidDecorGroup = new THREE.Group();
@@ -1373,11 +1377,13 @@ class VoidkickGame {
     if (this.gameMode === 'multiplayer' && this.mp.isConnected) {
       this.mp.broadcastShot(outcome.traces);
 
-      if (outcome.playerHits.length > 0) {
+      // Alvo não é jogador: não recebe empurrão pela rede.
+      const rivalHits = outcome.playerHits.filter((hit) => !isObjectiveId(hit.targetId));
+      if (rivalHits.length > 0) {
         const spec = WEAPON_SPECS[this.weapons.currentWeapon];
         // Aggregate pellet hits per target (so Shotgun point-blank stacks all hitting pellets!)
         const impulseByTarget = new Map<string, THREE.Vector3>();
-        for (const hit of outcome.playerHits) {
+        for (const hit of rivalHits) {
           const cur = impulseByTarget.get(hit.targetId) ?? new THREE.Vector3();
           cur.addScaledVector(hit.direction, spec.enemyKnockback);
           cur.y += spec.enemyPopUp;
@@ -1400,7 +1406,8 @@ class VoidkickGame {
   }
 
   private get shotTargets(): RemotePlayerTarget[] {
-    return this.gameMode === 'multiplayer' ? this.mp.getRemoteTargets() : this.objectives.targets;
+    if (this.gameMode !== 'multiplayer') return this.objectives.targets;
+    return this.objectives.joinTargets(this.mp.getRemoteTargets());
   }
 
   private buildLevelMeshes(): void {
@@ -1410,13 +1417,16 @@ class VoidkickGame {
     const meshes = this.levelMeshBuilder.build(this.obbBlocks, this.currentLevel, this.theme);
     this.levelGroup = meshes.root;
     this.movingMeshes = meshes.movingMeshes;
+    this.levelMeshes = meshes;
     this.goalPortalGroup = meshes.goalPortal;
     this.levelGroup.add(this.routeMarkers.build(this.currentLevel.blocks, this.theme));
     this.scene.add(this.levelGroup);
     this.objectives.attachPortal(this.goalPortalGroup);
   }
 
-  private syncBlockMeshes(): void {
+  private syncBlockMeshes(blockTime = this.stageTime): void {
+    const { traitViews, materials } = this.levelMeshes;
+    syncTraitBlockViews(this.obbBlocks, traitViews, materials, blockTime);
     for (const block of this.obbBlocks) {
       if (!block.motion) continue;
       const mesh = this.movingMeshes.get(block.id);
@@ -1436,7 +1446,7 @@ class VoidkickGame {
     this.currentLevel = level;
     this.obbBlocks = createOBBBlocks(this.currentLevel.blocks);
     this.goalPosition.set(...this.currentLevel.goalPos);
-    this.objectives.load(this.currentLevel.objectives ?? []);
+    this.objectives.load(this.currentLevel.objectives ?? [], this.obbBlocks);
 
     this.buildLevelMeshes();
     this.voidGrid.position.y = this.currentLevel.voidY - 14;
@@ -1457,6 +1467,7 @@ class VoidkickGame {
   }
 
   private respawnPlayerAtStart(): void {
+    resetBlockTraits(this.obbBlocks);
     const sp: [number, number, number] = [
       this.currentLevel.spawnPos[0] + this.mpSpawnOffsetX,
       this.currentLevel.spawnPos[1],
@@ -1836,6 +1847,7 @@ class VoidkickGame {
             this.audio.playJump(isWallJump);
             this.stats.countJump();
           },
+          onBlockContact: (block) => this.objectives.touchBlock(block.id),
           onSurfaceTouch: (_isNewTouch, normal) => {
             if (!wasTouching) this.emitLandingDust(normal);
             if (!this.weapons.isReloadLocked) this.jet.jetpack.refill();
@@ -1879,7 +1891,7 @@ class VoidkickGame {
       );
 
       // Void fall -> back to start!
-      if (this.player.pos.y < this.currentLevel.voidY) {
+      if (this.player.pos.y < this.currentLevel.voidY || this.player.hasTouchedHazard) {
         this.stats.countFall();
         if (this.gameMode === 'multiplayer') {
           if (this.lastAttacker) {
@@ -1897,7 +1909,7 @@ class VoidkickGame {
       // Check Goal Portal
       const isAtPortal =
         this.player.pos.distanceTo(this.goalPosition) <= this.currentLevel.goalRadius + 0.65;
-      if (this.objectives.tryPortal(isAtPortal)) {
+      if (this.objectives.tryPortal(isAtPortal, this.gameMode !== 'multiplayer')) {
         if (this.gameMode === 'multiplayer') {
           this.mp.notifyLocalGoalReached();
         } else if (this.isEndlessStage) {
@@ -1915,8 +1927,9 @@ class VoidkickGame {
     } else {
       const previewTime = now * 0.001;
       // Na pausa, as plataformas ficam onde a corrida parou.
-      updateOBBBlocksMotion(this.obbBlocks, this.isRunPaused ? this.stageTime : previewTime);
-      this.syncBlockMeshes();
+      const blockTime = this.isRunPaused ? this.stageTime : previewTime;
+      updateOBBBlocksMotion(this.obbBlocks, blockTime);
+      this.syncBlockMeshes(blockTime);
       this.audio.updateWind(0);
     }
 
