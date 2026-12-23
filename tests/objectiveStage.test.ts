@@ -76,14 +76,15 @@ const OPEN = [true, true, true, true];
 
 function staged(...defs: ObjectiveDef[]) {
   const toast = vi.fn();
+  const scene = new THREE.Scene();
   const stage = new ObjectiveStage(
-    new THREE.Scene(), anyMethods<SynthAudio>(), anyMethods<MovementEffects>(), toast,
+    scene, anyMethods<SynthAudio>(), anyMethods<MovementEffects>(), toast,
   );
   const portal = createPortal();
   stage.load(defs, createOBBBlocks(Array.from({ length: 8 }, () => ({ pos: [0, -9, 0], size: [2, 1, 2] }))));
   stage.attachPortal(portal);
   const texts = () => toast.mock.calls.map((call) => call[0]);
-  return { stage, portal, texts };
+  return { stage, portal, texts, scene };
 }
 
 type Stage = ObjectiveStage;
@@ -443,5 +444,78 @@ describe('task 22 comp. 6: rivais e alvos na mesma lista de tiro', () => {
     const flags = stage.joinTargets(rivals()).map((target) => isObjectiveId(target.id));
 
     expect(flags).toEqual([false, true]);
+  });
+});
+
+describe('task 24 comp. 2: bolha de coleta', () => {
+  /** Malhas visíveis com 10 m nos três eixos: a esfera de raio 5. */
+  const bubbles = (scene: THREE.Scene) => {
+    scene.updateMatrixWorld(true);
+    const found: THREE.Mesh[] = [];
+    scene.traverseVisible((object) => {
+      if (!(object as THREE.Mesh).isMesh) return;
+      const size = new THREE.Box3().setFromObject(object).getSize(new THREE.Vector3());
+      if (size.toArray().every((side) => Math.abs(side - 10) <= 0.2)) found.push(object as THREE.Mesh);
+    });
+    return found;
+  };
+
+  it.each(['dark', 'light'] as const)('tema %s: no núcleo, translúcida e sem esconder os blocos atrás', (theme) => {
+    const { stage, scene } = staged(CORE);
+    stage.setTheme(theme);
+    idle(stage);
+
+    const [bubble, ...rest] = bubbles(scene);
+
+    expect(rest).toEqual([]);
+    const material = bubble.material as THREE.MeshBasicMaterial;
+    expect([material.transparent, material.depthWrite, material.opacity < 1]).toEqual([true, false, true]);
+    expect(bubble.getWorldPosition(new THREE.Vector3()).length()).toBeLessThan(0.01);
+  });
+
+  it('some com o núcleo e volta no reset', () => {
+    const { stage, scene } = staged(CORE);
+    idle(stage);
+    takeCore(stage);
+    idle(stage);
+    const afterPickup = bubbles(scene).length;
+
+    stage.reset();
+    idle(stage);
+
+    expect([afterPickup, bubbles(scene).length]).toEqual([0, 1]);
+  });
+});
+
+describe('task 24: o toque na ilha tem o aviso, o som e o efeito da coleta pelo raio', () => {
+  function recorded(total: number) {
+    const calls: unknown[][] = [];
+    const recorder = <T>(owner: string) =>
+      new Proxy({}, {
+        get: (_target, name) => (...args: unknown[]) => calls.push([owner, name, JSON.parse(JSON.stringify(args))]),
+      }) as T;
+    const stage = new ObjectiveStage(
+      new THREE.Scene(), recorder<SynthAudio>('som'), recorder<MovementEffects>('efeito'),
+      (text: string) => calls.push(['aviso', text]),
+    );
+    const defs: ObjectiveDef[] = cores(total).map((def, i) => ({ ...def, blockIndex: i }));
+    stage.load(defs, createOBBBlocks(defs.map(() => ({ pos: [0, -9, 0], size: [8, 1, 8] }))));
+    stage.attachPortal(createPortal());
+    calls.length = 0;
+    return { stage, calls };
+  }
+
+  it.each([2, 1])('com %i núcleo(s) por pegar', (total) => {
+    const byRadius = recorded(total);
+    const byTouch = recorded(total);
+
+    takeCore(byRadius.stage);
+    idle(byRadius.stage);
+    byTouch.stage.touchBlock(0);
+    idle(byTouch.stage);
+    byTouch.stage.touchBlock(0);
+
+    expect(byRadius.calls.map((call) => call[0])).toEqual(expect.arrayContaining(['aviso', 'efeito']));
+    expect(byTouch.calls).toEqual(byRadius.calls);
   });
 });

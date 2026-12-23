@@ -24,8 +24,8 @@ const manyRooms = (number: number, count = 200) =>
 const difficulty = (number: number) => Math.min(1, (number - 1) / 20);
 const label = (s: Sample) => `seed ${s.seed} sala ${s.number}`;
 
-/** Largada, formatos e chegada, sem as barreiras. */
-const routeOf = (room: EndlessRoom): BlockDef[] => room.level.blocks.filter((b) => b.kind !== 'hazard');
+/** Largada, formatos e chegada, sem as barreiras nem as ilhas. */
+const routeOf = (room: EndlessRoom): BlockDef[] => room.level.blocks.filter((b) => b.kind !== 'hazard' && !b.isShortcut);
 
 /** Blocos de cada formato, na ordem da rota; a rampa tem 2 blocos. */
 function shapeGroups(room: EndlessRoom): { shape: ShapeId; blocks: BlockDef[] }[] {

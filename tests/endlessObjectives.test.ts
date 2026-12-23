@@ -4,6 +4,7 @@ import { measureSpan } from '../src/endlessExtents';
 import { EndlessRoom, generateEndlessRoom } from '../src/endlessRoom';
 import { createOBBBlocks, raycastOBBBlocks, testSphereOBB, updateOBBBlocksMotion } from '../src/physics';
 import { BlockDef, ObjectiveDef, OBBBlock } from '../src/types';
+import { isIsland, islandUnder } from './islands';
 
 const SEEDS = Array.from({ length: 7 }, (_, seed) => seed).concat(777, 123456789, 4294967295);
 const ROOMS = Array.from({ length: 24 }, (_, i) => i + 1).concat(40, 100);
@@ -24,7 +25,7 @@ const floatingOf = (room: EndlessRoom) => objectivesOf(room).filter((o) => o.kin
 
 /** Grupos da rota em ordem: início, um por formato (a rampa tem 2 blocos) e chegada. */
 function routeGroups(room: EndlessRoom): BlockDef[][] {
-  const blocks = room.level.blocks.filter((b) => b.kind !== 'hazard');
+  const blocks = room.level.blocks.filter((b) => b.kind !== 'hazard' && !b.isShortcut);
   let next = 1;
   const middle = room.shapes.map((shape) => blocks.slice(next, (next += shape === 'ramp' ? 2 : 1)));
   return [[blocks[0]], ...middle, [blocks[blocks.length - 1]]];
@@ -69,11 +70,17 @@ function isVisible(blocks: OBBBlock[], sourceId: number, target: THREE.Vector3):
   });
 }
 
+/**
+ * A task 24 só acrescenta as ilhas e muda o X e o blockIndex dos núcleos: ficam fora do resumo,
+ * e a repetição deles é conferida à parte.
+ */
 function digest(seed: number): number {
   let hash = 2166136261;
   for (const n of ROOMS) {
     const { level, hopCount, shapes } = generateEndlessRoom(seed, n);
-    const text = JSON.stringify([level.blocks, level.objectives, hopCount, shapes]);
+    const route = level.blocks.filter((b) => !b.isShortcut);
+    const objectives = level.objectives?.map((o) => (o.kind === 'core' ? { ...o, pos: o.pos.slice(1), blockIndex: undefined } : o));
+    const text = JSON.stringify([route, objectives, hopCount, shapes]);
     for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619) >>> 0;
   }
   return hash;
@@ -111,7 +118,7 @@ describe('task 23 comp. 9: quantos objetivos e de que tipo', () => {
         .filter((o) => {
           const block = room.level.blocks[o.blockIndex ?? -1];
           return (
-            !block || ['start', 'goal', 'hazard'].includes(block.kind ?? 'normal') ||
+            !block || block.isShortcut || ['start', 'goal', 'hazard'].includes(block.kind ?? 'normal') ||
             block.trait?.type === 'blink' || String(block.pos) !== String(o.pos)
           );
         })
@@ -138,19 +145,25 @@ describe('task 18 comp. 2: sorteio próprio e repetível', () => {
     expect(again).toEqual(SAMPLES.map((s) => objectivesOf(s.room)));
   });
 
+  it('task 24: a mesma seed e sala dão os mesmos blocos, ilhas incluídas', () => {
+    const again = SAMPLES.map((s) => generateEndlessRoom(s.seed, s.n).level.blocks);
+
+    expect(again).toEqual(SAMPLES.map((s) => s.room.level.blocks));
+  });
+
   it('seeds diferentes dão objetivos diferentes', () => {
     const rooms = SEEDS.map((seed) => JSON.stringify(objectivesOf(generateEndlessRoom(seed, 20))));
 
     expect(new Set(rooms).size).toBeGreaterThan(SEEDS.length - 2);
   });
 
-  // Resumo de blocos, objetivos, hopCount e shapes das salas, gravado na task 23.
+  // Resumo de blocos, objetivos, hopCount e shapes das salas da task 23.
   it.each([
-    [0, 883976499],
-    [1, 3683694807],
-    [42, 3286717425],
-    [777, 1901950820],
-    [4294967295, 2396293088],
+    [0, 2087857640],
+    [1, 4047858350],
+    [42, 4028564570],
+    [777, 99837078],
+    [4294967295, 2661717950],
   ])('seed %i: a sala continua a mesma entre execuções', (seed, expected) => {
     expect(digest(seed)).toBe(expected);
   });
@@ -229,6 +242,74 @@ describe('task 18 comp. 5: o alvo anda', () => {
   });
 });
 
+describe('task 24 comp. 6: as ilhas do Infinito', () => {
+  const labelOf = (s: (typeof SAMPLES)[number]) => `seed ${s.seed} sala ${s.n}`;
+  const coresOf = (room: EndlessRoom) => objectivesOf(room).filter((o) => o.kind === 'core');
+
+  it('todo núcleo tem uma ilha de 7 m e não há bloco fora da rota sem núcleo', () => {
+    const wrong = SAMPLES.filter(({ room }) => {
+      const owned = coresOf(room).map((core) => islandUnder(room.level.blocks, core));
+      const outside = room.level.blocks.filter((b) => b.isShortcut);
+      return (
+        outside.length !== owned.length ||
+        owned.some((island) => !island || island.size[0] !== 7 || island.size[2] !== 7) ||
+        outside.some((b) => !isIsland(b))
+      );
+    });
+
+    expect(wrong.map(labelOf)).toEqual([]);
+  });
+
+  it('o blockIndex de cada núcleo é a ilha embaixo dele', () => {
+    const wrong = SAMPLES.filter(({ room }) =>
+      coresOf(room).some((core) => {
+        const island = islandUnder(room.level.blocks, core);
+        return !island || core.blockIndex !== room.level.blocks.indexOf(island);
+      }),
+    );
+
+    expect(wrong.map(labelOf)).toEqual([]);
+  });
+
+  it('a ilha fica no vão do núcleo, com ar em Z dos dois lados, com movimento e giro', () => {
+    const tight: string[] = [];
+    for (const sample of SAMPLES) {
+      const groups = routeGroups(sample.room);
+      for (const core of coresOf(sample.room)) {
+        const gap = gapIndexOf(groups, core);
+        const island = islandUnder(sample.room.level.blocks, core);
+        if (gap < 0 || !island) {
+          tight.push(labelOf(sample));
+          continue;
+        }
+        const span = measureSpan([island], 2);
+        if (span.max >= measureSpan(groups[gap], 2).min || span.min <= measureSpan(groups[gap + 1], 2).max) {
+          tight.push(labelOf(sample));
+        }
+      }
+    }
+
+    expect(tight).toEqual([]);
+  });
+
+  it('comp. 7: entre ilha e barreira sobram 3 m ou mais', () => {
+    const boxOf = (block: BlockDef) => {
+      const [x, y, z] = ([0, 1, 2] as const).map((axis) => measureSpan([block], axis));
+      return { min: [x.min, y.min, z.min], max: [x.max, y.max, z.max] };
+    };
+    const near = SAMPLES.filter(({ room }) =>
+      room.level.blocks.filter((b) => b.isShortcut).some((island) =>
+        room.level.blocks.filter((b) => b.kind === 'hazard').some((barrier) => {
+          const [a, b] = [boxOf(island), boxOf(barrier)];
+          return Math.hypot(...[0, 1, 2].map((i) => Math.max(0, a.min[i] - b.max[i], b.min[i] - a.max[i]))) < 2.99;
+        }),
+      ),
+    );
+
+    expect(near.map(labelOf)).toEqual([]);
+  });
+});
+
 describe('task 18: objetivos contra os blocos reais da sala', () => {
   it('nenhum núcleo ou alvo toca bloco ou barreira, em nenhum instante nem nos extremos do sway', () => {
     const hits: string[] = [];
@@ -241,7 +322,10 @@ describe('task 18: objetivos contra os blocos reais da sala', () => {
           const isCore = objective.kind === 'core';
           const radius = isCore ? CORE_PICKUP_RADIUS : TARGET_RADIUS;
           const halfHeight = isCore ? 0 : TARGET_HALF_HEIGHT;
-          if (positionsOf(objective).some((p) => touches(blocks, p, radius, halfHeight))) {
+          // A própria ilha fica 1,8 m abaixo do núcleo por contrato (task 24).
+          const own = isCore ? islandUnder(room.level.blocks, objective) : undefined;
+          const others = own ? blocks.filter((b) => b.id !== room.level.blocks.indexOf(own)) : blocks;
+          if (positionsOf(objective).some((p) => touches(others, p, radius, halfHeight))) {
             hits.push(`seed ${seed} sala ${n} ${objective.kind}`);
           }
         }
@@ -257,7 +341,7 @@ describe('task 18: objetivos contra os blocos reais da sala', () => {
       const groups = routeGroups(room);
       // A barreira conta: ela para o tiro. As peças ficam de fora para o `blink` não sumir.
       const blocks = createOBBBlocks(
-        groups.flat().concat(room.level.blocks.filter((b) => b.kind === 'hazard'))
+        groups.flat().concat(room.level.blocks.filter((b) => b.kind === 'hazard' || b.isShortcut))
           .map((b) => ({ ...b, trait: undefined })),
       );
       for (const objective of objectivesOf(room).filter((o) => o.kind === 'target')) {

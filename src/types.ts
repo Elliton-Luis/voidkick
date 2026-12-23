@@ -54,7 +54,10 @@ export interface ObjectiveDef {
   pos: [number, number, number];
   /** Vaivém em X. */
   sway?: { distance: number; period: number };
-  /** Só no `pad`: índice em `LevelDef.blocks`. `pos` é o centro do bloco. */
+  /**
+   * Índice em `LevelDef.blocks` do bloco que cumpre o objetivo ao toque.
+   * No `pad`, `pos` é o centro do bloco. No `core`, é a ilha embaixo dele (opcional).
+   */
   blockIndex?: number;
 }
 

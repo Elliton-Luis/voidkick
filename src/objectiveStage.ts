@@ -79,14 +79,15 @@ export class ObjectiveStage {
     this.announceProgress('core');
   }
 
-  /** Chega a cada quadro de contato: só o primeiro toque num marco avisa. */
+  /** Chega a cada quadro de contato: só o primeiro toque num marco ou ilha avisa. */
   public touchBlock(blockIndex: number): void {
     if (!this.run.touchBlock(blockIndex)) return;
     const index = this.run.states.findIndex(
-      ({ def }) => def.kind === 'pad' && def.blockIndex === blockIndex
+      ({ def }) => def.kind !== 'target' && def.blockIndex === blockIndex
     );
-    this.effects.explode(this.view.positionOf(index), OBJECTIVE_COLORS[this.theme].pad);
-    this.announceProgress('pad');
+    const { kind } = this.run.states[index].def;
+    this.effects.explode(this.view.positionOf(index), OBJECTIVE_COLORS[this.theme][kind]);
+    this.announceProgress(kind);
   }
 
   public animate(dt: number, viewer: THREE.Vector3): void {

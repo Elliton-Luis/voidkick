@@ -10,6 +10,7 @@ import { PlayerController } from '../src/player';
 import { createSeededRandom, mixSeed, RandomSource } from '../src/seededRandom';
 import { LevelDef, ObjectiveDef, OBBBlock, WeaponId } from '../src/types';
 import { WEAPON_SPECS, WeaponSystem } from '../src/weapons';
+import { islandUnder } from './islands';
 
 /**
  * Task 23 comp. 5. Um piloto automático joga com PlayerController, armas e jato reais.
@@ -51,16 +52,16 @@ const SPEED_GAPS: number[][] = [
   [1,1,1,5,3,11,1,3,3,4,4],
 ];
 const CORES: number[][] = [
-  [6,6],
+  [3,1],
   [9,4],
-  [9,3,9],
-  [9,3,9],
+  [12,3,20],
+  [7,3,15],
   [7,3,7,3],
   [6,3,9,1],
-  [6,6,9,3,2],
-  [6,3,9,9,6],
-  [7,3,9,1,9,6],
-  [9,9,2,3,2,2,3],
+  [20,18,20,3,2],
+  [4,3,6,9,3],
+  [7,3,17,1,9,3],
+  [6,7,2,3,2,2,16],
 ];
 
 const audio = new Proxy({}, { get: () => () => {} }) as SynthAudio;
@@ -76,7 +77,8 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 
-type Leg = { core: ObjectiveDef } | { block: number };
+/** `take`: núcleo da ilha, que tem de estar pego quando o piloto pousa nela. */
+type Leg = { core: ObjectiveDef } | { block: number; take?: ObjectiveDef };
 interface Plan {
   startTime: number; durations: number[]; margin: number; aimUp: number; apex: number; jumpAt: number;
   spot: number; useJet: boolean; gate: number; useSniper: boolean; coast: boolean;
@@ -151,12 +153,15 @@ function fly(world: World, pair: Pair, plan: Plan, from: number, legs: Leg[], ob
     if (WEAPON_SPECS[weapons.currentWeapon].drainsAllOnFire) jet.drain();
   };
   const pickup = new ObjectiveRun();
-  const loadLeg = (leg: Leg) => pickup.load('core' in leg ? [leg.core] : []);
+  const loadLeg = (leg: Leg) => pickup.load('core' in leg ? [leg.core] : leg.take ? [leg.take] : []);
   loadLeg(legs[0]);
   const callbacks = {
     onJump: () => {},
     onSlideBoost: () => {},
-    onBlockContact: (block: OBBBlock) => void observer?.touchBlock(block.id),
+    onBlockContact: (block: OBBBlock) => {
+      pickup.touchBlock(block.id);
+      observer?.touchBlock(block.id);
+    },
     onSurfaceTouch: () => {
       if (!weapons.isReloadLocked) jet.refill();
       weapons.tryTouchReload(audio);
@@ -228,9 +233,11 @@ function fly(world: World, pair: Pair, plan: Plan, from: number, legs: Leg[], ob
     observer?.update(before, player.pos, time);
     if (player.pos.y < level.voidY || player.hasTouchedHazard) return false;
 
+    const hasPicked = pickup.update(before, player.pos, time);
     const isDone = 'core' in leg
-      ? pickup.update(before, player.pos, time)
-      : isLaunched && hasJumped && player.isTouchingSurface && player.lastTouchedBlockId === leg.block;
+      ? hasPicked
+      : isLaunched && hasJumped && player.isTouchingSurface && player.lastTouchedBlockId === leg.block &&
+        pickup.isComplete;
     if (!isDone) continue;
     if (++index === legs.length) return true;
     loadLeg(legs[index]);
@@ -268,16 +275,18 @@ function crossGaps(world: World, pair: Pair, saved: number[] = []) {
   });
 }
 
-/** Sai de um bloco vizinho, pega o núcleo e pousa num bloco vizinho. */
+/** Sai de um bloco vizinho, pega o núcleo (pousando na ilha, se houver) e pousa num bloco vizinho. */
 function fetchCores(world: World, saved: number[] = []) {
   const cores = (world.level.objectives ?? []).filter((o) => o.kind === 'core');
   return cores.map((core, i) => {
+    const island = islandUnder(world.level.blocks, core);
+    const take: Leg = island ? { block: world.level.blocks.indexOf(island), take: core } : { core };
     const near = nearestBlocks(world, core.pos);
     return findAttempt(saved[i], (attempt, random) => {
       const from = near[attempt % 2];
       const step = from.step + [1, 0, -1][Math.floor(attempt / 2) % 3];
       const to = world.route[THREE.MathUtils.clamp(step, 0, world.route.length - 1)];
-      return fly(world, CORE_PAIR, createPlan(random, 2, world.blocks[from.id]), from.id, [{ core }, { block: to }]);
+      return fly(world, CORE_PAIR, createPlan(random, 2, world.blocks[from.id]), from.id, [take, { block: to }]);
     });
   });
 }
@@ -320,7 +329,7 @@ describe('task 23 comp. 5: cada vão da rota é vencido', () => {
 });
 
 describe('task 23 comp. 5: cada objetivo é alcançável de um bloco vizinho', () => {
-  it.each(CASES)('fase %i: cada núcleo com revólver e pistola', (number, level) => {
+  it.each(CASES)('fase %i: cada núcleo com revólver e pistola (task 24: pousa na ilha)', (number, level) => {
     expect(failuresOf(fetchCores(createWorld(level), CORES[number - 1]))).toEqual([]);
   }, 120_000);
 

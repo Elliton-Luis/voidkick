@@ -31,6 +31,8 @@ interface Attempt {
   delay: number;
   lead: number;
   weapon: (typeof WEAPONS)[number];
+  /** Pousar numa ilha não conta como vencer o vão. */
+  islandIds: Set<number>;
   yawOffset?: number;
   second?: { wait: number; elevation: number; yawOffset: number };
 }
@@ -43,7 +45,7 @@ function lands(blocks: OBBBlock[], floorY: number, a: Attempt): boolean {
     onJump: () => {},
     onSlideBoost: () => {},
     onSurfaceTouch: (_new: boolean, _normal: THREE.Vector3, block: OBBBlock) => {
-      if (left && block.kind !== 'hazard' && block.id >= a.firstTarget) landed = true;
+      if (left && block.kind !== 'hazard' && !a.islandIds.has(block.id) && block.id >= a.firstTarget) landed = true;
     },
   };
   updateOBBBlocksMotion(blocks, a.startTime);
@@ -106,16 +108,18 @@ function lands(blocks: OBBBlock[], floorY: number, a: Attempt): boolean {
 }
 
 /** Altura abaixo da qual, caindo, o jogador nao toca mais o destino nem o que vem depois. */
-function floorOf(blocks: OBBBlock[], firstTarget: number): number {
+function floorOf(blocks: OBBBlock[], firstTarget: number, islandIds: Set<number>): number {
   const lows = blocks
     .slice(firstTarget)
-    .filter((b) => b.kind !== 'hazard')
+    .filter((b) => b.kind !== 'hazard' && !islandIds.has(b.id))
     .map((b) => b.basePos.y - Math.abs(b.motion?.offset?.[1] ?? 0) - b.boundingRadius);
   return Math.min(...lows) - 2;
 }
 
-function crosses(blocks: OBBBlock[], from: number, firstTarget: number, hasBarrier: boolean): boolean {
-  const floorY = floorOf(blocks, firstTarget);
+function crosses(
+  blocks: OBBBlock[], from: number, firstTarget: number, hasBarrier: boolean, islandIds: Set<number>,
+): boolean {
+  const floorY = floorOf(blocks, firstTarget, islandIds);
   // Com origem e destino parados, outro momento de saida ou outra antecipacao repete a tentativa.
   const moves = [blocks[from], blocks[firstTarget]].some((b) => b.motion || b.trait);
   const startTimes = moves ? START_TIMES : [0];
@@ -125,7 +129,7 @@ function crosses(blocks: OBBBlock[], from: number, firstTarget: number, hasBarri
     for (const startTime of startTimes)
       for (const lead of leads)
         for (const elevation of ELEVATIONS)
-          for (const delay of SHOT_DELAYS) attempts.push({ from, firstTarget, startTime, elevation, delay, lead, weapon });
+          for (const delay of SHOT_DELAYS) attempts.push({ from, firstTarget, startTime, elevation, delay, lead, weapon, islandIds });
   if (attempts.some((attempt) => lands(blocks, floorY, attempt))) return true;
   // Sem barreira neste vão, um tiro tem de bastar.
   if (!hasBarrier) return false;
@@ -145,9 +149,12 @@ function crosses(blocks: OBBBlock[], from: number, firstTarget: number, hasBarri
 function failedGaps(seed: number, roomNumber: number): string[] {
   const { level, shapes } = generateEndlessRoom(seed, roomNumber);
   // As barreiras vão para o fim: os índices da rota ficam seguidos e a chegada é o último deles.
-  const route = level.blocks.filter((b) => b.kind !== 'hazard');
+  const route = level.blocks.filter((b) => b.kind !== 'hazard' && !b.isShortcut);
+  const islands = level.blocks.filter((b) => b.isShortcut);
   const barriers = level.blocks.filter((b) => b.kind === 'hazard');
-  const blocks = createOBBBlocks([...route, ...barriers]);
+  // As ilhas ficam no fim: são obstáculo real, mas não são trecho da rota.
+  const blocks = createOBBBlocks([...route, ...barriers, ...islands]);
+  const islandIds = new Set(islands.map((_, i) => route.length + barriers.length + i));
   // Primeiro indice de cada trecho: inicio, formatos, chegada.
   const names = ['start', ...shapes, 'goal'];
   const firsts = [0];
@@ -167,7 +174,7 @@ function failedGaps(seed: number, roomNumber: number): string[] {
 
   const failed: string[] = [];
   for (let i = 1; i < firsts.length; i++) {
-    if (!crosses(blocks, firsts[i] - 1, firsts[i], isBlocked(i))) {
+    if (!crosses(blocks, firsts[i] - 1, firsts[i], isBlocked(i), islandIds)) {
       failed.push(`seed ${seed} sala ${roomNumber} vao ${i} (${names[i - 1]} -> ${names[i]})`);
     }
   }

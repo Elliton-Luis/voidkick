@@ -1,6 +1,6 @@
 import { measureSpan, Axis } from './endlessExtents';
 import { pickBetween, takeRandom } from './endlessShapes';
-import { TARGET_MAX_DISTANCE } from './objectiveRun';
+import { CORE_PICKUP_RADIUS, TARGET_MAX_DISTANCE } from './objectiveRun';
 import { createSeededRandom, mixSeed, RandomSource } from './seededRandom';
 import { BlockDef, ObjectiveDef, ObjectiveKind } from './types';
 
@@ -33,6 +33,11 @@ const FIRST_SWAY_ROOM = 8;
 const TARGET_SWAY = { distance: 4, period: 3.5 };
 const EYE_ABOVE_BLOCK = 2;
 const REACH_SLACK = 1;
+// A largada e a altura do portal, como em `endlessRoom`.
+const FLIGHT_START = [0, 2.1, 4];
+const PORTAL_ABOVE_GOAL = 3.4;
+const CLEAR_OF_PICKUP = 0.5;
+const MIN_MOVED_SIDE = 6;
 // Separa este sorteio do sorteio dos blocos, que não pode mudar.
 const OBJECTIVE_SEED_SALT = 0x0b1ec7;
 const PLACEMENT: Record<AirObjectiveKind, Placement> = {
@@ -78,11 +83,26 @@ function keepWithinReach(objective: ObjectiveDef, gap: RouteGap): void {
   objective.pos = [exit.x + (x - exit.x) * scale, exit.y + (y - exit.y) * scale, z];
 }
 
+/** Se o voo reto da largada à chegada pega o núcleo, passa o núcleo para o lado longe da reta. */
+function moveOffStraightFlight(core: ObjectiveDef, gap: RouteGap, blocks: BlockDef[]): void {
+  const goal = blocks[blocks.length - 1];
+  if (!goal) return;
+  const [x, y, z] = core.pos;
+  const [startX, startY, startZ] = FLIGHT_START;
+  const flown = (startZ - z) / (startZ - goal.pos[2]);
+  const lineX = startX + (goal.pos[0] - startX) * flown;
+  const lineY = startY + (goal.pos[1] + PORTAL_ABOVE_GOAL - startY) * flown;
+  if (Math.hypot(x - lineX, y - lineY) > CORE_PICKUP_RADIUS + CLEAR_OF_PICKUP) return;
+  const side = Math.max(Math.abs(x - gap.x), MIN_MOVED_SIDE);
+  core.pos = [gap.x + (gap.x >= lineX ? side : -side), y, z];
+}
+
 function placeInGap(
   random: RandomSource,
   kind: AirObjectiveKind,
   gap: RouteGap,
-  roomNumber: number
+  roomNumber: number,
+  blocks: BlockDef[]
 ): ObjectiveDef {
   const { side, height } = PLACEMENT[kind];
   const direction = random() < 0.5 ? -1 : 1;
@@ -94,7 +114,10 @@ function placeInGap(
       (gap.nearZ + gap.farZ) / 2,
     ],
   };
-  if (kind !== 'target') return objective;
+  if (kind === 'core') {
+    moveOffStraightFlight(objective, gap, blocks);
+    return objective;
+  }
   if (roomNumber >= FIRST_SWAY_ROOM) objective.sway = { ...TARGET_SWAY };
   keepWithinReach(objective, gap);
   return objective;
@@ -120,7 +143,7 @@ export function placeObjectives(
       const blockIndex = takeRandom(random, padIndices);
       objectives.push({ kind, pos: [...blocks[blockIndex].pos], blockIndex });
     } else if (freeGaps.length > 0) {
-      objectives.push(placeInGap(random, kind, takeRandom(random, freeGaps), roomNumber));
+      objectives.push(placeInGap(random, kind, takeRandom(random, freeGaps), roomNumber, blocks));
     }
   }
   return objectives;

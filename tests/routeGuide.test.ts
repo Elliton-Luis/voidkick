@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LEVELS } from '../src/levels';
 import { computeCheckpoints, computeRouteArrows } from '../src/routeGuide';
 import { BlockDef } from '../src/types';
+import { isIsland } from './islands';
 
 const block = (x: number, extra: Partial<BlockDef> = {}): BlockDef => ({ pos: [x, 0, 0], size: [8, 2, 8], ...extra });
 const moving = { motion: { offset: [1, 0, 0] as [number, number, number], period: 4 } };
@@ -51,9 +52,17 @@ describe('task 07 comp. 7: setas', () => {
   });
 
   it('comp. 6: so os 3 blocos do atalho da fase 5 tem isShortcut', () => {
-    const marked = LEVELS.flatMap((level) => level.blocks.filter((b) => b.isShortcut).map(() => level.id));
+    const marked = LEVELS.flatMap((level) => level.blocks.filter((b) => b.isShortcut && !isIsland(b)).map(() => level.id));
 
     expect(marked).toEqual(['lvl_5', 'lvl_5', 'lvl_5']);
+  });
+
+  it('task 24 comp. 9: nenhuma fase ganha seta nem anel por causa das ilhas', () => {
+    const without = LEVELS.map((level) => level.blocks.filter((b) => !isIsland(b)));
+
+    expect(without.map((blocks, i) => LEVELS[i].blocks.length - blocks.length)).not.toContain(0);
+    expect(LEVELS.map((level) => computeRouteArrows(level.blocks))).toEqual(without.map(computeRouteArrows));
+    expect(LEVELS.map((level) => computeCheckpoints(level.blocks))).toEqual(without.map(computeCheckpoints));
   });
 
   it('task 23: a barreira fica fora da rota, sem seta nem anel', () => {

@@ -130,6 +130,12 @@ const blocks = [...route.slice(0, -1), ...hazards, route[route.length - 1]];    
 - **Peças no Infinito:** `shrink` da sala 3, `crumble` da 5, `blink` da 7 e `hazard` da 10.
 - **Recordes:** recomeçam em `void_recoil_pb_v4_`, `voidkick_ghost_v2_` e `voidkick_endless_best_v4`. Os antigos continuam gravados e sem uso.
 
+## 10. Núcleos com chão (task 24)
+**Problema:** os 41 núcleos das fases ficavam no ar, com 2,6 m de raio. Para uma pessoa, era quase impossível pegá-los. **Agora:** cada um tem uma ilha embaixo, nas fases e no Infinito.
+- **Coleta:** tocar a ilha em qualquer ponto pega o núcleo. No ar, o raio é de 5 m, e uma bolha o mostra.
+- **Tamanho da ilha:** 9 m nas fases e 7 m no Infinito.
+- **Limite conhecido:** nas salas 1 e 2 do Infinito, um voo bem planejado ainda pega o núcleo no caminho em cerca de 6% dos casos.
+
 ## Sobra algo solto? Abre brecha?
 - Nada fica solto: a corrida abandonada com sala vencida entra no histórico.
 - Quem abre as ferramentas do navegador consegue mudar os próprios números. Eles não valem para mais ninguém.

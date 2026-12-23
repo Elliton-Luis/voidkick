@@ -1,4 +1,5 @@
-import { BlockDef, LevelDef } from '../types';
+import { BlockDef, LevelDef, ObjectiveDef } from '../types';
+import { addIslands } from './islandUnder';
 import { padOn } from './padOn';
 
 const blocks: BlockDef[] = [
@@ -66,6 +67,24 @@ const blocks: BlockDef[] = [
   { pos: [-103.6, 115.8, -654], size: [17, 2.4, 17], rot: [0, 20, 0], kind: 'goal' },
 ];
 
+const objectives: ObjectiveDef[] = [
+  { kind: 'core', pos: [11, 20.6, -77.2] },
+  { kind: 'core', pos: [-1.8, 19.3, -154.6] },
+  { kind: 'core', pos: [38.4, 46.5, -219] },
+  { kind: 'core', pos: [-8.8, 54, -354.6] },
+  { kind: 'core', pos: [-17.4, 82.3, -428.6] },
+  { kind: 'core', pos: [-66.1, 81.6, -485.4] },
+  { kind: 'core', pos: [-81.3, 118.3, -623] },
+  { kind: 'target', pos: [24.2, 33.3, -147.4] },
+  { kind: 'target', pos: [9.4, 55.7, -287.4] },
+  { kind: 'target', pos: [-40.4, 80.3, -416.5] },
+  { kind: 'target', pos: [-59.8, 106.5, -560.2] },
+  padOn(blocks, 3),
+  padOn(blocks, 6),
+  padOn(blocks, 9),
+  padOn(blocks, 10),
+];
+
 export const level10OrbitalColossus: LevelDef = {
   id: 'lvl_10',
   index: 9,
@@ -78,22 +97,6 @@ export const level10OrbitalColossus: LevelDef = {
   goalRadius: 4.8,
   voidY: -30,
   medals: { gold: 56.0, silver: 73.0, bronze: 99.0 },
-  blocks,
-  objectives: [
-    { kind: 'core', pos: [11, 20.6, -77.2] },
-    { kind: 'core', pos: [-1.8, 19.3, -154.6] },
-    { kind: 'core', pos: [38.4, 46.5, -219] },
-    { kind: 'core', pos: [-8.8, 54, -354.6] },
-    { kind: 'core', pos: [-17.4, 82.3, -428.6] },
-    { kind: 'core', pos: [-66.1, 81.6, -485.4] },
-    { kind: 'core', pos: [-83.3, 118.3, -625] },
-    { kind: 'target', pos: [24.2, 33.3, -147.4] },
-    { kind: 'target', pos: [9.4, 55.7, -287.4] },
-    { kind: 'target', pos: [-40.4, 80.3, -416.5] },
-    { kind: 'target', pos: [-59.8, 106.5, -560.2] },
-    padOn(blocks, 3),
-    padOn(blocks, 6),
-    padOn(blocks, 9),
-    padOn(blocks, 10),
-  ],
+  blocks: addIslands(blocks, objectives),
+  objectives,
 };

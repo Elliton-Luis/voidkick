@@ -3,6 +3,7 @@ import { placeHazards } from './endlessHazards';
 import { measureRouteGaps, placeObjectives } from './endlessObjectives';
 import { buildShape, pickBetween, roundToCentimeters, SHAPE_UNLOCK_ROOM, ShapeId } from './endlessShapes';
 import { assignTraits } from './endlessTraits';
+import { addIslands } from './levelDefs/islandUnder';
 import { createSeededRandom, mixSeed, RandomSource } from './seededRandom';
 import { BlockDef, LevelDef } from './types';
 
@@ -20,6 +21,7 @@ const SIDE_MARGIN_METERS = 24;
 const HEIGHT_MARGIN_METERS = 8;
 const DOWNWARD_MARGIN_FACTOR = 1.5;
 const GOAL_HEIGHT = 3.4;
+const ROOM_ISLAND_WIDTH = 7;
 const VOID_DEPTH = 26;
 // Folga para o arredondamento em 0,01 não passar dos limites.
 const ROUNDING_SLACK = 0.01;
@@ -114,8 +116,9 @@ export function generateEndlessRoom(runSeed: number, roomNumber: number): Endles
   const objectives = placeObjectives(runSeed, roomNumber, gaps, route);
   const hazards = placeHazards(runSeed, roomNumber, gaps, objectives);
   const described = describeLevel(roomNumber, route);
-  // As barreiras entram antes da chegada, que continua a ser o último bloco.
-  const blocks = [...route.slice(0, -1), ...hazards, route[route.length - 1]];
+  // Barreiras e ilhas entram antes da chegada, que continua a ser o último bloco.
+  const walled = [...route.slice(0, -1), ...hazards, route[route.length - 1]];
+  const blocks = addIslands(walled, objectives, ROOM_ISLAND_WIDTH);
   const level = { ...described, blocks, objectives };
   return { level, hopCount, shapes };
 }

@@ -1,4 +1,5 @@
-import { BlockDef, LevelDef } from '../types';
+import { BlockDef, LevelDef, ObjectiveDef } from '../types';
+import { addIslands } from './islandUnder';
 import { padOn } from './padOn';
 
 const blocks: BlockDef[] = [
@@ -46,6 +47,19 @@ const blocks: BlockDef[] = [
   { pos: [97.9, 87.8, -324.8], size: [15, 2.0, 15], rot: [0, -45, 0], kind: 'goal' },
 ];
 
+const objectives: ObjectiveDef[] = [
+  { kind: 'core', pos: [10.3, 18.3, -73.5] },
+  { kind: 'core', pos: [-6.8, 18.1, -190.4] },
+  { kind: 'core', pos: [53.7, 58.3, -259.6] },
+  { kind: 'core', pos: [54.6, 61.1, -301.1] },
+  { kind: 'target', pos: [-18.6, 9.9, -23.2] },
+  { kind: 'target', pos: [34.6, 40.8, -222.4] },
+  { kind: 'target', pos: [77, 87.7, -325] },
+  padOn(blocks, 2),
+  padOn(blocks, 4),
+  padOn(blocks, 7),
+];
+
 export const level06InvertedTrench: LevelDef = {
   id: 'lvl_6',
   index: 5,
@@ -58,17 +72,6 @@ export const level06InvertedTrench: LevelDef = {
   goalRadius: 4.2,
   voidY: -26,
   medals: { gold: 40.0, silver: 51.5, bronze: 71.0 },
-  blocks,
-  objectives: [
-    { kind: 'core', pos: [10.3, 18.3, -73.5] },
-    { kind: 'core', pos: [-6.8, 18.1, -190.4] },
-    { kind: 'core', pos: [53.7, 58.3, -259.6] },
-    { kind: 'core', pos: [54.6, 61.1, -301.1] },
-    { kind: 'target', pos: [-18.6, 9.9, -23.2] },
-    { kind: 'target', pos: [34.6, 40.8, -222.4] },
-    { kind: 'target', pos: [77, 87.7, -325] },
-    padOn(blocks, 2),
-    padOn(blocks, 4),
-    padOn(blocks, 7),
-  ],
+  blocks: addIslands(blocks, objectives),
+  objectives,
 };

@@ -1,4 +1,5 @@
-import { BlockDef, LevelDef } from '../types';
+import { BlockDef, LevelDef, ObjectiveDef } from '../types';
+import { addIslands } from './islandUnder';
 import { padOn } from './padOn';
 
 const blocks: BlockDef[] = [
@@ -25,6 +26,14 @@ const blocks: BlockDef[] = [
   { pos: [-115.4, 44.8, -348.6], size: [14, 2.0, 14], rot: [0, 28, 0], kind: 'goal' },
 ];
 
+const objectives: ObjectiveDef[] = [
+  { kind: 'core', pos: [9.5, 16.4, -72.2] },
+  { kind: 'core', pos: [-43.6, 23.3, -221.1] },
+  { kind: 'target', pos: [18.6, 30.1, -171.1] },
+  padOn(blocks, 3),
+  padOn(blocks, 6),
+];
+
 export const level02OrbitalAngles: LevelDef = {
   id: 'lvl_2',
   index: 1,
@@ -37,12 +46,6 @@ export const level02OrbitalAngles: LevelDef = {
   goalRadius: 4.0,
   voidY: -26,
   medals: { gold: 30.0, silver: 40.0, bronze: 57.5 },
-  blocks,
-  objectives: [
-    { kind: 'core', pos: [9.5, 16.4, -72.2] },
-    { kind: 'core', pos: [-43.6, 23.3, -221.1] },
-    { kind: 'target', pos: [18.6, 30.1, -171.1] },
-    padOn(blocks, 3),
-    padOn(blocks, 6),
-  ],
+  blocks: addIslands(blocks, objectives),
+  objectives,
 };

@@ -1,4 +1,5 @@
-import { BlockDef, LevelDef } from '../types';
+import { BlockDef, LevelDef, ObjectiveDef } from '../types';
+import { addIslands } from './islandUnder';
 import { padOn } from './padOn';
 
 const blocks: BlockDef[] = [
@@ -39,6 +40,16 @@ const blocks: BlockDef[] = [
   { pos: [76.4, 54.3, -416.8], size: [14, 2.0, 14], rot: [0, -16, 0], kind: 'goal' },
 ];
 
+const objectives: ObjectiveDef[] = [
+  { kind: 'core', pos: [15.7, 10, -22.5] },
+  { kind: 'core', pos: [-27.2, 16, -188.1] },
+  { kind: 'core', pos: [62, 54.8, -338.8] },
+  { kind: 'target', pos: [-34.6, 24.5, -125.2] },
+  { kind: 'target', pos: [46.1, 35.7, -287] },
+  padOn(blocks, 3),
+  padOn(blocks, 6),
+];
+
 export const level04GravityPendulum: LevelDef = {
   id: 'lvl_4',
   index: 3,
@@ -51,14 +62,6 @@ export const level04GravityPendulum: LevelDef = {
   goalRadius: 4.0,
   voidY: -26,
   medals: { gold: 35.0, silver: 45.5, bronze: 63.5 },
-  blocks,
-  objectives: [
-    { kind: 'core', pos: [15.7, 10, -22.5] },
-    { kind: 'core', pos: [-27.2, 16, -188.1] },
-    { kind: 'core', pos: [62, 54.8, -338.8] },
-    { kind: 'target', pos: [-34.6, 24.5, -125.2] },
-    { kind: 'target', pos: [46.1, 35.7, -287] },
-    padOn(blocks, 3),
-    padOn(blocks, 6),
-  ],
+  blocks: addIslands(blocks, objectives),
+  objectives,
 };

@@ -1,4 +1,5 @@
-import { BlockDef, LevelDef } from '../types';
+import { BlockDef, LevelDef, ObjectiveDef } from '../types';
+import { addIslands } from './islandUnder';
 import { padOn } from './padOn';
 
 const blocks: BlockDef[] = [
@@ -57,6 +58,23 @@ const blocks: BlockDef[] = [
   { pos: [115.3, 70.6, -587.3], size: [16, 2.2, 16], rot: [0, -20, 0], kind: 'goal' },
 ];
 
+const objectives: ObjectiveDef[] = [
+  { kind: 'core', pos: [7.5, 12.5, -34.1] },
+  { kind: 'core', pos: [-11.1, 4.4, -107.9] },
+  { kind: 'core', pos: [30.6, 36.9, -255.7] },
+  { kind: 'core', pos: [30.7, 32.5, -331.4] },
+  { kind: 'core', pos: [94.2, 66.3, -474.1] },
+  { kind: 'core', pos: [94.1, 59.5, -554.7] },
+  { kind: 'target', pos: [-6.8, 27.3, -185.3] },
+  { kind: 'target', pos: [4.9, 35.9, -264] },
+  { kind: 'target', pos: [76.4, 55, -397.1] },
+  { kind: 'target', pos: [70.4, 55.3, -481.8] },
+  padOn(blocks, 1),
+  padOn(blocks, 3),
+  padOn(blocks, 6),
+  padOn(blocks, 7),
+];
+
 export const level09AbyssTrains: LevelDef = {
   id: 'lvl_9',
   index: 8,
@@ -69,21 +87,6 @@ export const level09AbyssTrains: LevelDef = {
   goalRadius: 4.5,
   voidY: -28,
   medals: { gold: 45.0, silver: 59.5, bronze: 79.0 },
-  blocks,
-  objectives: [
-    { kind: 'core', pos: [7.5, 12.5, -34.1] },
-    { kind: 'core', pos: [-11.1, 4.4, -107.9] },
-    { kind: 'core', pos: [30.6, 37.9, -255.7] },
-    { kind: 'core', pos: [30.7, 32.5, -331.4] },
-    { kind: 'core', pos: [94.2, 66.3, -474.1] },
-    { kind: 'core', pos: [94.1, 59.5, -554.7] },
-    { kind: 'target', pos: [-6.8, 27.3, -185.3] },
-    { kind: 'target', pos: [4.9, 35.9, -264] },
-    { kind: 'target', pos: [76.4, 55, -397.1] },
-    { kind: 'target', pos: [70.4, 55.3, -481.8] },
-    padOn(blocks, 1),
-    padOn(blocks, 3),
-    padOn(blocks, 6),
-    padOn(blocks, 7),
-  ],
+  blocks: addIslands(blocks, objectives),
+  objectives,
 };

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ObjectiveDef, ObjectiveKind, RemotePlayerTarget } from './types';
 
 export const TARGET_MAX_DISTANCE = 45;
-const CORE_PICKUP_RADIUS = 2.6;
+export const CORE_PICKUP_RADIUS = 5;
 export const TARGET_SCALE = 1.6;
 const OBJECTIVE_ID_PREFIX = 'objective-';
 
@@ -59,15 +59,17 @@ export class ObjectiveRun {
     return hasPickedCore;
   }
 
+  /** Cumpre o marco do bloco, ou o núcleo da ilha. */
   public touchBlock(blockIndex: number): boolean {
-    let hasReachedPad = false;
+    let hasCompleted = false;
     for (const objective of this.objectives) {
       const { kind } = objective.def;
-      if (objective.isDone || kind !== 'pad' || objective.def.blockIndex !== blockIndex) continue;
+      if (objective.isDone || kind === 'target' || objective.def.blockIndex !== blockIndex) continue;
       objective.isDone = true;
-      hasReachedPad = true;
+      if (kind === 'core') this.pickedCorePosition.copy(objective.pos);
+      hasCompleted = true;
     }
-    return hasReachedPad;
+    return hasCompleted;
   }
 
   public hitTarget(targetId: string, distance: number): 'done' | 'far' | 'ignored' {

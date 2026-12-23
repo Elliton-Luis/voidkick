@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { OBB } from 'three/examples/jsm/math/OBB.js';
 import { describe, expect, it } from 'vitest';
 import { measureSpan } from '../src/endlessExtents';
 import { LEVELS } from '../src/levels';
 import { ObjectiveRun } from '../src/objectiveRun';
 import { createOBBBlocks, testSphereOBB, updateOBBBlocksMotion } from '../src/physics';
-import { BlockDef, LevelDef, ObjectiveDef, ObjectiveKind } from '../src/types';
+import { BlockDef, LevelDef, ObjectiveDef, ObjectiveKind, OBBBlock } from '../src/types';
+import { isIsland, islandUnder } from './islands';
 
 /** Distâncias entre blocos seguidos da rota e meta S de cada fase antes da task 23. */
 const OLD = [
@@ -54,6 +56,126 @@ function nearestOnRoute(level: LevelDef, pos: [number, number, number]): THREE.V
     .map((b, i) => new THREE.Line3(vector(route[i].pos), vector(b.pos)).closestPointToPoint(point, true, new THREE.Vector3()))
     .sort((a, b) => a.distanceTo(point) - b.distanceTo(point))[0];
 }
+
+/** Núcleo, alvo e marco por fase e o passo da rota de cada marco, como antes da task 24. */
+const KEPT = [
+  { counts: [2, 1, 1], pads: [3] },
+  { counts: [2, 1, 2], pads: [3, 6] },
+  { counts: [3, 2, 2], pads: [4, 7] },
+  { counts: [3, 2, 2], pads: [3, 6] },
+  { counts: [4, 2, 3], pads: [1, 3, 5] },
+  { counts: [4, 3, 3], pads: [2, 4, 7] },
+  { counts: [5, 3, 3], pads: [3, 7, 9] },
+  { counts: [5, 3, 4], pads: [3, 5, 7, 9] },
+  { counts: [6, 4, 4], pads: [1, 3, 6, 7] },
+  { counts: [7, 4, 4], pads: [3, 6, 9, 10] },
+];
+/** Meia altura e raio da cápsula do alvo (scale 1,6). */
+const TARGET_HALF_HEIGHT = 0.98 * 1.6;
+const TARGET_RADIUS = 0.72 * 1.6;
+const HAZARD_CLEARANCE = 3;
+
+const coresWithoutIsland = (level: LevelDef) =>
+  objectivesOf(level, 'core').filter((core) => !islandUnder(level.blocks, core));
+const toOBB = (b: OBBBlock) =>
+  new OBB(b.pos.clone(), b.halfSize.clone(), new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(b.quat)));
+const boxOf = (b: OBBBlock) => new THREE.Box3(b.pos.clone().sub(b.halfSize), b.pos.clone().add(b.halfSize));
+
+/** Menor distância da ilha (reta) à barreira, por amostras da barreira a cada 0,25 m. */
+function distanceToBarrier(island: OBBBlock, barrier: OBBBlock): number {
+  const box = boxOf(island);
+  const point = new THREE.Vector3();
+  const axis = (half: number) => {
+    const steps = Math.ceil((half * 2) / 0.25);
+    return Array.from({ length: steps + 1 }, (_, i) => -half + (i * half * 2) / steps);
+  };
+  const [xs, ys, zs] = [axis(barrier.halfSize.x), axis(barrier.halfSize.y), axis(barrier.halfSize.z)];
+  let best = Infinity;
+  for (const x of xs)
+    for (const y of ys)
+      for (const z of zs) {
+        point.set(x, y, z).applyQuaternion(barrier.quat).add(barrier.pos);
+        best = Math.min(best, box.distanceToPoint(point));
+      }
+  return best;
+}
+
+describe('task 24 comp. 3 a 5: as ilhas', () => {
+  it.each(CASES)('fase %i: cada bloco fora da rota e reto é a ilha de um núcleo, com 8 a 10 m', (_n, level) => {
+    const owned = objectivesOf(level, 'core').map((core) => islandUnder(level.blocks, core)).filter(Boolean);
+    const islands = level.blocks.filter(isIsland);
+    const sides = islands.flatMap((b) => [b.size[0], b.size[2]]);
+
+    expect(islands.length).toBeGreaterThan(0);
+    expect(islands.filter((b) => !owned.includes(b))).toEqual([]);
+    expect(sides.filter((side) => side < 8 || side > 10)).toEqual([]);
+  });
+
+  it.each(CASES.slice(0, 3))('fase %i: todo núcleo tem ilha', (_n, level) => {
+    expect(coresWithoutIsland(level)).toEqual([]);
+  });
+
+  it.each(CASES.slice(3))('fase %i: no máximo 1 em cada 3 núcleos sem ilha, a até 10 m da rota', (_n, level) => {
+    const bare = coresWithoutIsland(level);
+    const far = bare.filter((o) => vector(o.pos).distanceTo(nearestOnRoute(level, o.pos)) > 10.05);
+
+    expect(bare.length).toBeLessThanOrEqual(Math.floor(objectivesOf(level, 'core').length / 3));
+    expect(far).toEqual([]);
+  });
+});
+
+describe('task 24: o blockIndex do núcleo é a ilha embaixo dele', () => {
+  it.each(CASES)('fase %i: com ilha aponta para ela; sem ilha não tem blockIndex', (_n, level) => {
+    const cores = objectivesOf(level, 'core');
+    const expected = cores.map((core) => {
+      const island = islandUnder(level.blocks, core);
+      return island ? level.blocks.indexOf(island) : undefined;
+    });
+
+    expect(cores.map((core) => core.blockIndex)).toEqual(expected);
+  });
+});
+
+describe('task 24 comp. 7: a ilha não encosta em nada', () => {
+  it.each(CASES)('fase %i: sem tocar bloco ou alvo, a 3 m ou mais de barreira, com movimento', (_n, level) => {
+    const blocks = createOBBBlocks(level.blocks.map((b) => ({ ...b, trait: undefined })));
+    const islands = blocks.filter((_, i) => isIsland(level.blocks[i]));
+    const barriers = blocks.filter((b) => b.kind === 'hazard');
+    const hits = new Set<string>();
+    for (const time of TIMES) {
+      updateOBBBlocksMotion(blocks, time);
+      for (const island of islands) {
+        const shape = toOBB(island);
+        for (const other of blocks) {
+          if (other !== island && shape.intersectsOBB(toOBB(other))) hits.add(`ilha ${island.id} bloco ${other.id}`);
+        }
+        for (const { pos, sway } of objectivesOf(level, 'target')) {
+          const offsets = sway ? [-sway.distance, 0, sway.distance] : [0];
+          for (const dx of offsets)
+            for (const step of [-1, -0.5, 0, 0.5, 1]) {
+              const point = new THREE.Vector3(pos[0] + dx, pos[1] + step * TARGET_HALF_HEIGHT, pos[2]);
+              if (boxOf(island).distanceToPoint(point) <= TARGET_RADIUS) hits.add(`ilha ${island.id} alvo ${pos}`);
+            }
+        }
+      }
+    }
+    for (const island of islands)
+      for (const barrier of barriers) {
+        if (distanceToBarrier(island, barrier) < HAZARD_CLEARANCE - 0.01) hits.add(`ilha ${island.id} barreira ${barrier.id}`);
+      }
+
+    expect([...hits]).toEqual([]);
+  });
+});
+
+describe('task 24 comp. 8 e 11: o que não muda', () => {
+  it.each(CASES)('fase %i: mesma quantidade de objetivos e marcos nos mesmos blocos da rota', (number, level) => {
+    const route = routeOf(level);
+    const pads = objectivesOf(level, 'pad').map((o) => route.indexOf(level.blocks[o.blockIndex!]));
+
+    expect({ counts: countsOf(level), pads }).toEqual(KEPT[number - 1]);
+  });
+});
 
 describe('task 23 comp. 1: os vãos crescem de 15% a 40%', () => {
   it('são as 10 fases', () => {
@@ -112,7 +234,7 @@ describe('task 23 comp. 2: objetivos por fase', () => {
     const wrong = objectivesOf(level, 'pad').filter((o) => {
       const block = level.blocks[o.blockIndex ?? -1];
       return (
-        !block || ['start', 'goal', 'hazard'].includes(block.kind ?? 'normal') ||
+        !block || block.isShortcut || ['start', 'goal', 'hazard'].includes(block.kind ?? 'normal') ||
         block.trait?.type === 'blink' || String(block.pos) !== String(o.pos)
       );
     });

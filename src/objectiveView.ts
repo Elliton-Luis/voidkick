@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TargetRobot, TargetRobotFactory } from './objectiveRobot';
-import { ObjectiveState, TARGET_SCALE } from './objectiveRun';
+import { CORE_PICKUP_RADIUS, ObjectiveState, TARGET_SCALE } from './objectiveRun';
 import { OBBBlock, ObjectiveDef, ObjectiveKind, ThemeMode } from './types';
 
 export const OBJECTIVE_COLORS: Record<ThemeMode, Record<ObjectiveKind, number>> = {
@@ -9,6 +9,7 @@ export const OBJECTIVE_COLORS: Record<ThemeMode, Record<ObjectiveKind, number>> 
 };
 
 const BEAM_OPACITY: Record<ThemeMode, number> = { dark: 0.3, light: 0.5 };
+const BUBBLE_OPACITY: Record<ThemeMode, number> = { dark: 0.1, light: 0.16 };
 const BEAM_HEIGHT = 80;
 const BEAM_RADIUS = 0.18;
 const CRYSTAL_RADIUS = 1.1;
@@ -31,7 +32,7 @@ function createBeamMaterial(): THREE.MeshBasicMaterial {
 }
 
 /**
- * Cristais, robôs e anéis são criados quando uma fase pede e depois reaproveitados.
+ * Cristais, bolhas, robôs e anéis são criados quando uma fase pede e depois reaproveitados.
  * Ficam fora da árvore da sala, que é liberada a cada troca.
  */
 export class ObjectiveView {
@@ -41,6 +42,8 @@ export class ObjectiveView {
   private beamGeometry = new THREE.CylinderGeometry(BEAM_RADIUS, BEAM_RADIUS, BEAM_HEIGHT, 6, 1, true);
   private crystalGeometry = new THREE.OctahedronGeometry(CRYSTAL_RADIUS, 0);
   private ringGeometry = new THREE.TorusGeometry(1, RING_TUBE, 6, 24);
+  private bubbleGeometry = new THREE.SphereGeometry(CORE_PICKUP_RADIUS, 24, 16);
+  private bubbleMaterial = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
   private beamMaterials: Record<ObjectiveKind, THREE.MeshBasicMaterial> = {
     core: createBeamMaterial(),
     target: createBeamMaterial(),
@@ -66,6 +69,8 @@ export class ObjectiveView {
     this.crystalMaterial.color.setHex(colors.core);
     this.crystalMaterial.emissive.setHex(colors.core);
     this.ringMaterial.color.setHex(colors.pad);
+    this.bubbleMaterial.color.setHex(colors.core);
+    this.bubbleMaterial.opacity = BUBBLE_OPACITY[theme];
     this.robots.setTheme(theme);
     for (const kind of ['core', 'target', 'pad'] as const) {
       this.beamMaterials[kind].color.setHex(colors[kind]);
@@ -103,7 +108,7 @@ export class ObjectiveView {
     }
   }
 
-  /** Onde nascem as faíscas do marco cumprido. */
+  /** Onde nascem as faíscas do objetivo cumprido ao toque. */
   public positionOf(index: number): THREE.Vector3 {
     return this.placed[index].anchor.position;
   }
@@ -116,7 +121,7 @@ export class ObjectiveView {
     if (kind === 'core') {
       const crystal = new THREE.Mesh(this.crystalGeometry, this.crystalMaterial);
       crystal.scale.y = CRYSTAL_STRETCH;
-      anchor.add(crystal);
+      anchor.add(crystal, new THREE.Mesh(this.bubbleGeometry, this.bubbleMaterial));
     } else if (kind === 'target') {
       marker.robot = this.robots.create();
       marker.robot.root.scale.setScalar(TARGET_SCALE);

@@ -77,8 +77,8 @@ describe('task 18: estado dos objetivos', () => {
 
 describe('task 18 comp. 7: pegar o núcleo', () => {
   it.each([
-    ['a 2,59 m', 2.59, true],
-    ['a 2,61 m', 2.61, false],
+    ['a 4,99 m (task 24 comp. 1)', 4.99, true],
+    ['a 5,01 m (task 24 comp. 1)', 5.01, false],
   ])('passando %s', (_case, x, expected) => {
     const run = loaded(CORE);
 
@@ -89,7 +89,7 @@ describe('task 18 comp. 7: pegar o núcleo', () => {
   it('a 60 m/s com quadro de 0,05 s não atravessa, mesmo com as duas pontas fora do raio', () => {
     const run = loaded(CORE);
 
-    expect(run.update(at(2.5, 0, 1.5), at(2.5, 0, -1.5), 0)).toBe(true);
+    expect(run.update(at(4.8, 0, 2), at(4.8, 0, -2), 0)).toBe(true);
   });
 
   it('a reta que passaria pelo núcleo depois do fim do segmento não conta', () => {
@@ -326,5 +326,33 @@ describe('task 22 comp. 2: marco', () => {
     );
 
     expect(run.countOf('pad').done).toBe(done);
+  });
+});
+
+describe('task 24: tocar a ilha pega o núcleo dela', () => {
+  const onIsland = (x: number, blockIndex: number): ObjectiveDef => ({ kind: 'core', pos: [x, 0, 0], blockIndex });
+  const done = (run: ObjectiveRun) => run.states.map((state) => state.isDone);
+
+  it('o toque cumpre o núcleo daquela ilha e só ele, uma vez, mesmo fora do raio', () => {
+    const run = loaded(onIsland(0, 4), onIsland(30, 7), CORE);
+
+    const results = [run.touchBlock(7), run.touchBlock(7)];
+
+    expect(results).toEqual([true, false]);
+    expect(done(run)).toEqual([false, true, false]);
+    expect(run.pickedCorePosition.toArray()).toEqual([30, 0, 0]);
+  });
+
+  it('núcleo sem blockIndex só pelo raio', () => {
+    const run = loaded(CORE);
+
+    expect([0, 1, 2].map((index) => run.touchBlock(index))).toEqual([false, false, false]);
+    expect(run.update(at(0, 0, 1), at(0, 0, -1), 0)).toBe(true);
+  });
+
+  it('núcleo de ilha também sai pelo raio, e o toque depois não repete', () => {
+    const run = loaded(onIsland(0, 4));
+
+    expect([run.update(at(0, 0, 1), at(0, 0, -1), 0), run.touchBlock(4)]).toEqual([true, false]);
   });
 });

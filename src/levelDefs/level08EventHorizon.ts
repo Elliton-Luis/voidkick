@@ -1,4 +1,5 @@
-import { BlockDef, LevelDef } from '../types';
+import { BlockDef, LevelDef, ObjectiveDef } from '../types';
+import { addIslands } from './islandUnder';
 import { padOn } from './padOn';
 
 const blocks: BlockDef[] = [
@@ -41,6 +42,21 @@ const blocks: BlockDef[] = [
   { pos: [164, 82.6, -455], size: [15, 2.2, 15], rot: [0, -30, 0], kind: 'goal' },
 ];
 
+const objectives: ObjectiveDef[] = [
+  { kind: 'core', pos: [-18.7, 15.6, -56.8] },
+  { kind: 'core', pos: [20.6, 19.8, -179.6] },
+  { kind: 'core', pos: [12.8, 41.5, -241] },
+  { kind: 'core', pos: [109, 51.1, -329.3] },
+  { kind: 'core', pos: [139.2, 85.9, -435.3] },
+  { kind: 'target', pos: [13.5, 24.7, -112.3] },
+  { kind: 'target', pos: [48.8, 51.6, -296.2] },
+  { kind: 'target', pos: [142.8, 76.2, -377.2] },
+  padOn(blocks, 3),
+  padOn(blocks, 5),
+  padOn(blocks, 7),
+  padOn(blocks, 9),
+];
+
 export const level08EventHorizon: LevelDef = {
   id: 'lvl_8',
   index: 7,
@@ -52,20 +68,7 @@ export const level08EventHorizon: LevelDef = {
   goalPos: [164, 86, -455],
   goalRadius: 4.4,
   voidY: -28,
-  medals: { gold: 46.0, silver: 59.5, bronze: 80.5 },
-  blocks,
-  objectives: [
-    { kind: 'core', pos: [-18.7, 15.6, -56.8] },
-    { kind: 'core', pos: [20.6, 19.8, -179.6] },
-    { kind: 'core', pos: [12.8, 43.5, -241] },
-    { kind: 'core', pos: [109, 51.1, -329.3] },
-    { kind: 'core', pos: [143.2, 85.9, -435.3] },
-    { kind: 'target', pos: [13.5, 24.7, -112.3] },
-    { kind: 'target', pos: [48.8, 51.6, -296.2] },
-    { kind: 'target', pos: [142.8, 76.2, -377.2] },
-    padOn(blocks, 3),
-    padOn(blocks, 5),
-    padOn(blocks, 7),
-    padOn(blocks, 9),
-  ],
+  medals: { gold: 46.0, silver: 60.0, bronze: 81.0 },
+  blocks: addIslands(blocks, objectives),
+  objectives,
 };

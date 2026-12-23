@@ -1,4 +1,5 @@
-import { BlockDef, LevelDef } from '../types';
+import { BlockDef, LevelDef, ObjectiveDef } from '../types';
+import { addIslands } from './islandUnder';
 import { padOn } from './padOn';
 
 const blocks: BlockDef[] = [
@@ -38,6 +39,20 @@ const blocks: BlockDef[] = [
   { pos: [-113.5, 75.6, -502.6], size: [15, 2.2, 15], rot: [0, 24, 0], kind: 'goal' },
 ];
 
+const objectives: ObjectiveDef[] = [
+  { kind: 'core', pos: [10, 18.1, -87.7] },
+  { kind: 'core', pos: [-18.3, 14, -137.1] },
+  { kind: 'core', pos: [-25.4, 48, -281.7] },
+  { kind: 'core', pos: [-73.9, 42.6, -345.2] },
+  { kind: 'core', pos: [-68.9, 68.5, -415.6] },
+  { kind: 'target', pos: [8.1, 28, -142.9] },
+  { kind: 'target', pos: [-63, 49, -299.6] },
+  { kind: 'target', pos: [-113.1, 76.7, -467.9] },
+  padOn(blocks, 3),
+  padOn(blocks, 7),
+  padOn(blocks, 9),
+];
+
 export const level07SolarCatapult: LevelDef = {
   id: 'lvl_7',
   index: 6,
@@ -50,18 +65,6 @@ export const level07SolarCatapult: LevelDef = {
   goalRadius: 4.4,
   voidY: -28,
   medals: { gold: 38.0, silver: 50.0, bronze: 68.0 },
-  blocks,
-  objectives: [
-    { kind: 'core', pos: [10, 18.1, -87.7] },
-    { kind: 'core', pos: [-18.3, 14, -137.1] },
-    { kind: 'core', pos: [-25.4, 48, -281.7] },
-    { kind: 'core', pos: [-73.9, 42.6, -345.2] },
-    { kind: 'core', pos: [-68.9, 68.5, -415.6] },
-    { kind: 'target', pos: [8.1, 28, -142.9] },
-    { kind: 'target', pos: [-63, 49, -299.6] },
-    { kind: 'target', pos: [-113.1, 76.7, -467.9] },
-    padOn(blocks, 3),
-    padOn(blocks, 7),
-    padOn(blocks, 9),
-  ],
+  blocks: addIslands(blocks, objectives),
+  objectives,
 };
